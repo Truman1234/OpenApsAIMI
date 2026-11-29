@@ -1,0 +1,576 @@
+package app.aaps.plugins.libre3.gatt
+
+import app.aaps.core.interfaces.concurrent.AapsLock
+import app.aaps.core.interfaces.concurrent.withLock
+import app.aaps.core.interfaces.pump.ble.session.BleAdapterState
+import app.aaps.core.interfaces.pump.ble.session.BleCentralEvent
+import app.aaps.core.interfaces.pump.ble.session.CoreBluetoothCentral
+import app.aaps.plugins.libre3.Libre3Log
+import app.aaps.plugins.libre3.Libre3LogMarkers
+import app.aaps.plugins.libre3.Libre3LogMask
+import app.aaps.plugins.libre3.libre3Sleep
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
+
+/**
+ * [Libre3GattClient] on CoreBluetooth.
+ *
+ * It does what `Libre3GattClientAndroid` does, in the same order, because the order is the
+ * sensor's and not the platform's: find the sensor, connect, discover the two services, then one
+ * channel change or one write at a time, each one waited for.
+ *
+ * ## Finding the sensor without a MAC
+ *
+ * The driver hands [connect] the sensor's Bluetooth address from the NFC step. iOS never shows a
+ * MAC, so the address is turned into the name a Libre 3 advertises (the MAC without colons) and the
+ * peripheral is found by that name. Its iPhone identifier is then kept in [Libre3IosPeripheralBook].
+ *
+ * A connect therefore goes like this:
+ *
+ * 1. When an identifier is known, connect it directly. iOS keeps such a request open, also while
+ *    the app is in the background, and wakes the app when the sensor comes.
+ * 2. When that does not come up in time, or no identifier is known yet, scan for the name and
+ *    connect what was found. This only works while the app is in the foreground: a scan without a
+ *    service filter finds nothing in the background.
+ *
+ * ## What CoreBluetooth cannot do, and what this does instead
+ *
+ * - **Connection interval.** There is no `requestConnectionPriority` on iOS. [setLowPower] logs
+ *   that the request was dropped, and does not claim a change nobody made.
+ * - **Choosing notify or indicate.** `setNotifyValue` picks whichever the characteristic offers,
+ *   which is what the Android client works out by hand.
+ *
+ * ⚠️ ASYNC IMPACT: [connect], [setNotify], the writes and every `await*` block the calling thread
+ * until the central answers. The central answers on its own serial queue, so none of these may be
+ * called from that queue or from the main thread. The driver calls them from its own executor.
+ *
+ * This class has no method that writes to the sensor's control channel on its own, and it must
+ * not get one in this version. See `Libre3DisconnectPolicy`.
+ */
+internal class Libre3GattClientIos(
+    private val central: CoreBluetoothCentral,
+    private val radio: Libre3IosRadio,
+    private val book: Libre3IosPeripheralBook,
+) : Libre3GattClient {
+
+    /** One write or one channel change at a time, as on Android. */
+    private val opLock = AapsLock()
+
+    /** Guards [inboxes] and [abandonedAnswers]. */
+    private val stateLock = AapsLock()
+
+    /** The iPhone identifier of the peripheral this client talks to, or null. */
+    @Volatile
+    private var linkId: String? = null
+
+    @Volatile
+    private var connected = false
+
+    /** True once the link is gone. Anything that starts waiting after that gives up at once. */
+    @Volatile
+    private var linkDown = true
+
+    /** True when [disconnect] ran during a search or a connect, so this attempt must stop. */
+    @Volatile
+    private var cancelled = false
+
+    /** Set once [disconnect] has run, so the radio can drop this client. */
+    @Volatile
+    private var retired = false
+
+    /**
+     * Completed once per connect attempt: [READY_OK] when both services and their channels are
+     * known, otherwise the reason they are not. A plain null for success could not be told apart
+     * from a timeout.
+     */
+    @Volatile
+    private var ready: CompletableDeferred<String>? = null
+
+    /** How many services still have to report their channels before the link is ready. */
+    @Volatile
+    private var servicesLeft = 0
+
+    /** The answer the running write or channel change waits for. */
+    @Volatile
+    private var operation: CompletableDeferred<Boolean>? = null
+
+    /**
+     * How many answers are still owed by operations that already gave up waiting.
+     *
+     * CoreBluetooth answers in the order it was asked, so the first answer after a wait ran out
+     * belongs to the operation that gave up. Without this count that late answer would finish the
+     * next operation early, with the old result. Same rule as on Android.
+     */
+    private var abandonedAnswers = 0
+
+    /** The scan this client waits on, completed with the identifier of the sensor that was seen. */
+    @Volatile
+    private var scanWaiter: CompletableDeferred<String>? = null
+
+    /** The device name the running scan looks for. */
+    @Volatile
+    private var scanName: String? = null
+
+    /**
+     * Pieces exactly as the sensor sent them, one queue per channel. Nothing is put together here,
+     * for the reason given on [onValue].
+     */
+    private var inboxes = mutableMapOf<String, Channel<ByteArray>>()
+
+    /** One mixed stream for the seven channels of a running session. */
+    private val dataPlaneInbox = Channel<Pair<String, ByteArray>>(Channel.UNLIMITED)
+
+    /** True after [disconnect]. A client that is connecting or connected is not retired. */
+    fun isRetired(): Boolean = retired
+
+    // -- link ------------------------------------------------------------------------------------
+
+    override fun connect(deviceAddress: String) {
+        cancelled = false
+        retired = false
+        // The session reconnects this same object, and the other slot may have dropped it from the
+        // radio as finished in the meantime. Without this the link would wait for events that
+        // never come.
+        radio.attach(this)
+        resetLink()
+        if (!awaitPoweredOn()) return
+        val deviceName = Libre3IosPeripheralBook.deviceNameOf(deviceAddress)
+        val known = book.peripheralFor(deviceName)
+        if (known != null) {
+            Libre3Log.i("${Libre3LogMarkers.SESSION}: connecting the known peripheral of ${Libre3LogMask.mac(deviceAddress)}")
+            if (tryConnect(known, CONNECT_TIMEOUT_MS)) return
+            if (cancelled) return
+            Libre3Log.w("${Libre3LogMarkers.SESSION}: the known peripheral did not come up, looking for the sensor")
+            resetLink()
+        }
+        val found = scanFor(deviceName, SCAN_TIMEOUT_MS)
+        if (cancelled) return
+        if (found == null) {
+            Libre3Log.w("${Libre3LogMarkers.SCAN}: sensor ${Libre3LogMask.mac(deviceAddress)} was not seen")
+            linkDown = true
+            return
+        }
+        if (found != known) book.remember(deviceName, found)
+        libre3Sleep(SCAN_HANDOFF_MS)
+        if (cancelled) return
+        tryConnect(found, CONNECT_TIMEOUT_MS)
+    }
+
+    override fun disconnect() {
+        // Link level only. No command is ever written to the sensor here.
+        cancelled = true
+        scanWaiter?.complete(NOT_FOUND)
+        closeLink(retire = true)
+    }
+
+    override fun isConnected(): Boolean = connected && !linkDown && linkId != null
+
+    override fun setLowPower(enabled: Boolean) {
+        Libre3Log.w(
+            "${Libre3LogMarkers.SESSION}: link low power=$enabled ignored, iOS cannot ask for a " +
+                "connection interval",
+        )
+    }
+
+    /**
+     * Waits a little for Bluetooth to be on.
+     *
+     * Right after the central is opened its state is still unknown, and it only turns to "on" a
+     * moment later. A connect in that moment would be refused although nothing is wrong.
+     */
+    private fun awaitPoweredOn(): Boolean {
+        var waited = 0L
+        while (central.adapterState() != BleAdapterState.PoweredOn) {
+            if (cancelled) return false
+            if (waited >= ADAPTER_WAIT_MS) {
+                Libre3Log.e("${Libre3LogMarkers.ERROR}: Bluetooth is not ready, state=${central.adapterState()}")
+                linkDown = true
+                return false
+            }
+            libre3Sleep(ADAPTER_POLL_MS)
+            waited += ADAPTER_POLL_MS
+        }
+        return true
+    }
+
+    /**
+     * Connects [peripheralId] and waits until both services and their channels are known.
+     *
+     * @return true when the link is ready. On false the link has already been cancelled.
+     */
+    private fun tryConnect(peripheralId: String, timeoutMs: Long): Boolean {
+        val latch = CompletableDeferred<String>()
+        servicesLeft = 0
+        ready = latch
+        linkId = peripheralId
+        linkDown = false
+        if (!central.connect(peripheralId)) {
+            Libre3Log.w("${Libre3LogMarkers.SESSION}: CoreBluetooth does not know peripheral ***${peripheralId.takeLast(5)}")
+            linkId = null
+            ready = null
+            linkDown = true
+            return false
+        }
+        // The ready answer can land in the same moment as the time limit when iOS wakes the app
+        // after a long sleep. A link that is ready is used, not cancelled.
+        val outcome = runBlocking { withTimeoutOrNull(timeoutMs) { latch.await() } }
+            ?: if (latch.isCompleted) runBlocking { latch.await() } else null
+        if (outcome == READY_OK && !cancelled) {
+            connected = true
+            Libre3Log.i("${Libre3LogMarkers.SESSION}: link up, channels known")
+            return true
+        }
+        Libre3Log.w("${Libre3LogMarkers.SESSION}: connect failed, ${outcome ?: "no answer in ${timeoutMs}ms"}")
+        closeLink(retire = false)
+        return false
+    }
+
+    /**
+     * Looks for the sensor that advertises [deviceName].
+     *
+     * @return the iPhone identifier of that peripheral, or null when it was not seen in time.
+     */
+    private fun scanFor(deviceName: String, timeoutMs: Long): String? {
+        val waiter = CompletableDeferred<String>()
+        scanName = deviceName
+        scanWaiter = waiter
+        radio.requestScan(this)
+        Libre3Log.i("${Libre3LogMarkers.SCAN}: looking for the sensor")
+        return try {
+            val found = runBlocking { withTimeoutOrNull(timeoutMs) { waiter.await() } }
+            found?.takeIf { it != NOT_FOUND }
+        } finally {
+            scanWaiter = null
+            scanName = null
+            radio.releaseScan(this)
+        }
+    }
+
+    /** Clears what a previous attempt left behind, so it cannot be read as part of this one. */
+    private fun resetLink() {
+        stateLock.withLock {
+            inboxes = mutableMapOf()
+            abandonedAnswers = 0
+        }
+        var taken = dataPlaneInbox.tryReceive()
+        while (taken.isSuccess) taken = dataPlaneInbox.tryReceive()
+        connected = false
+    }
+
+    private fun closeLink(retire: Boolean) {
+        connected = false
+        linkDown = true
+        ready?.complete("link closed")
+        ready = null
+        releaseWaiters()
+        val id = linkId
+        linkId = null
+        if (id != null) central.cancel(id)
+        if (retire) retired = true
+    }
+
+    // -- channels and writes ---------------------------------------------------------------------
+
+    /**
+     * Turns a channel on or off, and waits for the sensor to confirm.
+     *
+     * CoreBluetooth picks notifications or indications from what the characteristic offers, so
+     * the choice the Android client makes by hand is made by the stack here.
+     */
+    override fun setNotify(characteristic: String, enabled: Boolean): Boolean {
+        val id = linkId ?: return false
+        if (linkDown) return false
+        if (!enabled) {
+            when (central.isNotifying(id, characteristic)) {
+                null  -> {
+                    Libre3Log.w("${Libre3LogMarkers.SESSION}: the sensor has no channel $characteristic")
+                    return false
+                }
+                // Already off. CoreBluetooth may not answer a call that changes nothing, and a
+                // missing answer would be counted as owed and then swallow the answer of the
+                // next "on". So there is nothing to send and nothing to wait for.
+                false -> return true
+                true  -> Unit
+            }
+        }
+        return opLock.withLock {
+            val op = startOperation()
+            val asked =
+                if (enabled) central.enableNotify(id, characteristic, indicate = false)
+                else central.disableNotify(id, characteristic)
+            if (!asked) {
+                operation = null
+                Libre3Log.w("${Libre3LogMarkers.SESSION}: the sensor has no channel $characteristic")
+                false
+            } else {
+                waitForOperation(op, OPERATION_TIMEOUT_MS)
+            }
+        }
+    }
+
+    override fun write(characteristic: String, payload: ByteArray) {
+        // One piece at a time, each one confirmed before the next.
+        for (piece in Libre3BleFraming.fragmentForWrite(payload)) writeOnce(characteristic, piece)
+    }
+
+    override fun writeRaw(characteristic: String, payload: ByteArray) {
+        writeOnce(characteristic, payload)
+    }
+
+    private fun writeOnce(characteristic: String, bytes: ByteArray) {
+        val id = linkId ?: return
+        if (linkDown) return
+        opLock.withLock {
+            val op = startOperation()
+            if (!central.write(id, characteristic, bytes, withResponse = true)) {
+                operation = null
+                Libre3Log.w("${Libre3LogMarkers.SESSION}: the sensor has no channel $characteristic")
+                return
+            }
+            waitForOperation(op, OPERATION_TIMEOUT_MS)
+        }
+    }
+
+    override fun awaitNotifyRaw(characteristic: String, timeoutMs: Long): ByteArray? =
+        nextPiece(characteristic, timeoutMs)
+
+    override fun awaitNotify(characteristic: String, exactly: Int, timeoutMs: Long): ByteArray? {
+        // A fresh holder per message. A message that was cut short by a lost link must not leave
+        // anything behind for the next one.
+        val assembler = Libre3BleFraming.NotifyReassembler()
+        val start = TimeSource.Monotonic.markNow()
+        while (true) {
+            val remaining = timeoutMs - start.elapsedNow().inWholeMilliseconds
+            if (remaining <= 0L) return null
+            val piece = nextPiece(characteristic, remaining) ?: return null
+            if (piece.isEmpty()) return null
+            try {
+                assembler.feed(piece)
+            } catch (e: Libre3FramingException) {
+                // A piece was lost, so anything built from here would be wrong. The failure ends
+                // the session attempt, and the next attempt builds a new client with empty queues.
+                Libre3Log.w("${Libre3LogMarkers.SESSION}: ${e.message}")
+                return null
+            }
+            if (assembler.availableBytes >= exactly) return assembler.take(exactly)
+        }
+    }
+
+    override fun awaitDataPlaneNotify(timeoutMs: Long): Pair<String, ByteArray>? {
+        if (linkDown) return null
+        return runBlocking { withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) { dataPlaneInbox.receive() } }
+    }
+
+    private fun nextPiece(characteristic: String, timeoutMs: Long): ByteArray? {
+        // A wait that starts after the link is already gone would otherwise sit for the whole
+        // timeout on a queue that nothing can ever fill.
+        if (linkDown) return null
+        val inbox = inboxFor(characteristic)
+        return runBlocking { withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) { inbox.receive() } }
+    }
+
+    private fun inboxFor(characteristic: String): Channel<ByteArray> =
+        stateLock.withLock { inboxes.getOrPut(characteristic) { Channel(Channel.UNLIMITED) } }
+
+    private fun startOperation(): CompletableDeferred<Boolean> =
+        CompletableDeferred<Boolean>().also { operation = it }
+
+    private fun waitForOperation(op: CompletableDeferred<Boolean>, timeoutMs: Long): Boolean {
+        val answer = runBlocking { withTimeoutOrNull(timeoutMs) { op.await() } }
+        operation = null
+        if (answer == null) {
+            // One owed answer per step that gave up, and never more than can still be in flight.
+            stateLock.withLock { if (abandonedAnswers < MAX_OWED_ANSWERS) abandonedAnswers++ }
+            Libre3Log.w("${Libre3LogMarkers.SESSION}: no answer from the sensor in ${timeoutMs}ms")
+            return false
+        }
+        return answer
+    }
+
+    private fun finishOperation(ok: Boolean) {
+        // An answer owed to an operation that already gave up is swallowed here, so it cannot
+        // finish the operation that is running now.
+        val owed = stateLock.withLock {
+            if (abandonedAnswers > 0) {
+                abandonedAnswers--
+                true
+            } else {
+                false
+            }
+        }
+        if (owed || linkDown) return
+        operation?.complete(ok)
+    }
+
+    /**
+     * Wakes everything that waits, so a dropped link never leaves the driver's thread stuck.
+     *
+     * A wait that has not started yet is covered by [linkDown], which is set before this runs.
+     */
+    private fun releaseWaiters() {
+        // Without this a wait would end with the result of the previous operation, and a link
+        // that dropped in the middle of opening the data channels would be read as success.
+        operation?.complete(false)
+        val all = stateLock.withLock { inboxes.values.toList() }
+        all.forEach { it.trySend(LINK_LOST) }
+        dataPlaneInbox.trySend(LINK_LOST_EVENT)
+    }
+
+    // -- central events --------------------------------------------------------------------------
+
+    /**
+     * Fed by [Libre3IosRadio]. Runs on the central's serial queue and must stay short.
+     */
+    fun onEvent(event: BleCentralEvent) {
+        when (event) {
+            is BleCentralEvent.ScanResult        -> onScanResult(event)
+            is BleCentralEvent.Link              -> onLink(event)
+            is BleCentralEvent.Services          -> onServices(event)
+            is BleCentralEvent.Characteristics   -> onCharacteristics(event)
+            is BleCentralEvent.DescriptorWritten -> if (event.id == linkId) finishOperation(event.status == 0)
+            is BleCentralEvent.Written           -> if (event.id == linkId) finishOperation(event.status == 0)
+            is BleCentralEvent.Value             -> onValue(event)
+            is BleCentralEvent.Restored          -> onRestored(event)
+
+            is BleCentralEvent.OperationFailed   ->
+                Libre3Log.w("${Libre3LogMarkers.SESSION}: central ${event.operation} failed, ${event.message}")
+
+            is BleCentralEvent.ScanFailed        ->
+                Libre3Log.w("${Libre3LogMarkers.SCAN}: the scan failed, ${event.message}")
+
+            // The adapter state is read from the central where a decision needs it. Listed rather
+            // than hidden in an `else`, so a new event has to be looked at here.
+            is BleCentralEvent.AdapterState      -> Unit
+        }
+    }
+
+    private fun onScanResult(event: BleCentralEvent.ScanResult) {
+        val waiter = scanWaiter ?: return
+        val wanted = scanName ?: return
+        if (event.name?.trim()?.uppercase() != wanted) return
+        Libre3Log.i("${Libre3LogMarkers.SCAN}: sensor seen as ***${event.id.takeLast(5)} rssi=${event.rssi}")
+        waiter.complete(event.id)
+    }
+
+    private fun onLink(event: BleCentralEvent.Link) {
+        if (event.id != linkId) return
+        if (event.connected && event.status == 0) {
+            Libre3Log.i("${Libre3LogMarkers.SESSION}: link up, discovering channels")
+            central.discoverServices(event.id)
+            return
+        }
+        connected = false
+        linkDown = true
+        Libre3Log.i("${Libre3LogMarkers.SESSION}: link down, status=${event.status}")
+        ready?.complete("link down status=${event.status}")
+        // Everything that waits must be woken, otherwise the driver thread would sit on a queue
+        // that can never fill again.
+        releaseWaiters()
+    }
+
+    private fun onServices(event: BleCentralEvent.Services) {
+        if (event.id != linkId) return
+        if (event.status != 0) {
+            ready?.complete("service discovery status=${event.status}")
+            return
+        }
+        val wanted = event.services.filter { service ->
+            SENSOR_SERVICES.any { it.equals(service.uuid, ignoreCase = true) }
+        }
+        if (wanted.none { it.uuid.equals(Libre3BluetoothUuids.SERVICE, ignoreCase = true) }) {
+            ready?.complete("the Libre 3 service is missing")
+            return
+        }
+        servicesLeft = wanted.size
+        wanted.forEach { central.discoverCharacteristics(event.id, it.uuid) }
+    }
+
+    private fun onCharacteristics(event: BleCentralEvent.Characteristics) {
+        if (event.id != linkId) return
+        if (SENSOR_SERVICES.none { it.equals(event.serviceUuid, ignoreCase = true) }) return
+        if (event.status != 0) {
+            ready?.complete("channel discovery status=${event.status}")
+            return
+        }
+        servicesLeft--
+        if (servicesLeft <= 0) ready?.complete(READY_OK)
+    }
+
+    /**
+     * Keeps one arriving piece exactly as it came.
+     *
+     * Nothing is put together here on purpose. The command channel answers with one piece whose
+     * first byte is the answer itself, the certificate and challenge channels send pieces that
+     * carry a counter, and the data channels send pieces whose length is part of the meaning.
+     *
+     * The central reports the channel in lower case, the shared table is upper case, so the case
+     * is put back here. Without that a glucose message would not match the channel it came on.
+     */
+    private fun onValue(event: BleCentralEvent.Value) {
+        if (event.id != linkId) return
+        val channel = event.characteristicUuid.uppercase()
+        val piece = event.data.copyOf()
+        if (channel in Libre3BluetoothUuids.DATA_PLANE_CHANNELS) {
+            dataPlaneInbox.trySend(channel to piece)
+            return
+        }
+        inboxFor(channel).trySend(piece)
+    }
+
+    /**
+     * iOS started the app again. A restored id that is this client's link is dropped: nothing
+     * this object believed about that link survived the relaunch. [Libre3IosRadio] releases the
+     * peripherals themselves.
+     */
+    private fun onRestored(event: BleCentralEvent.Restored) {
+        val id = linkId ?: return
+        if (id !in event.ids) return
+        Libre3Log.e("${Libre3LogMarkers.ERROR}: iOS handed back this client's link ***${id.takeLast(5)}, dropping it")
+        closeLink(retire = true)
+    }
+
+    companion object {
+
+        /** What the ready latch carries when the link really is ready. */
+        private const val READY_OK = "ok"
+
+        /** What a scan that was stopped by [disconnect] completes with. */
+        private const val NOT_FOUND = ""
+
+        /** The two services of a Libre 3. Only the first one is required to call the link ready. */
+        private val SENSOR_SERVICES = listOf(Libre3BluetoothUuids.SERVICE, Libre3BluetoothUuids.SECURITY_SERVICE)
+
+        /** Same as on Android. */
+        const val CONNECT_TIMEOUT_MS = 30_000L
+
+        /** How long to look for the sensor on the air. Same as on Android. */
+        const val SCAN_TIMEOUT_MS = 20_000L
+
+        /** Pause after the scan stops, so the radio can switch to a connect. Same as on Android. */
+        const val SCAN_HANDOFF_MS = 400L
+
+        /**
+         * How long one write or one channel change may take. Same as on Android: the upstream
+         * project measured about 1.6 seconds for one answer and settled on 15 seconds.
+         */
+        const val OPERATION_TIMEOUT_MS = 15_000L
+
+        /** How long to wait for Bluetooth to turn on after the central was opened. */
+        const val ADAPTER_WAIT_MS = 10_000L
+
+        private const val ADAPTER_POLL_MS = 100L
+
+        /** Upper bound on answers still owed by steps that gave up waiting. */
+        const val MAX_OWED_ANSWERS = 2
+
+        /** Put into every inbox when the link drops, so a waiting thread wakes up at once. */
+        private val LINK_LOST = ByteArray(0)
+
+        /** The same wake-up for the mixed stream of a running session. */
+        private val LINK_LOST_EVENT = Libre3BluetoothUuids.GLUCOSE_DATA to LINK_LOST
+    }
+}

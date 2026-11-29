@@ -255,6 +255,39 @@ class CoreBluetoothCentral(
     }
 
     /**
+     * Turns the notifications or indications of one characteristic off.
+     *
+     * The counterpart of [enableNotify]. It is not part of [BleCentral], because only one driver
+     * needs it so far: a Libre 3 has to see its data channels turned off and on again after the
+     * handshake, otherwise it keeps the link open and never sends glucose.
+     *
+     * CoreBluetooth answers with `didUpdateNotificationStateForCharacteristic`, which reaches the
+     * driver as [BleCentralEvent.DescriptorWritten], the same event an enable gives.
+     *
+     * @return false when this central does not know the peripheral or the characteristic.
+     */
+    fun disableNotify(id: String, characteristicUuid: String): Boolean {
+        val peripheral = peripherals[id] ?: return false
+        val characteristic = characteristics[key(id, characteristicUuid)] ?: return false
+        peripheral.setNotifyValue(false, forCharacteristic = characteristic)
+        return true
+    }
+
+    /**
+     * `CBCharacteristic.isNotifying` for one characteristic of a peripheral we know.
+     *
+     * Lets a driver skip turning off a channel that is not on. CoreBluetooth may not answer such a
+     * call at all, and a driver that waits for one answer per call would then wait for nothing and
+     * take the next answer for the wrong call.
+     *
+     * @return null when this central does not know the peripheral or the characteristic.
+     */
+    fun isNotifying(id: String, characteristicUuid: String): Boolean? = syncValue {
+        if (peripherals[id] == null) return@syncValue null
+        characteristics[key(id, characteristicUuid)]?.isNotifying
+    }
+
+    /**
      * The name CoreBluetooth holds for a peripheral we know.
      *
      * Works for a restored id too: a restored peripheral is in the map, and it is connected, so its

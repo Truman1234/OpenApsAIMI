@@ -158,6 +158,9 @@ object BleRestoreIdentifier {
     /** The central the Omnipod Dash driver owns (`pump/omnipod/dashctl`, iOS). */
     const val OMNIPOD_DASH = "app.aaps.ble.pump.omnipod.dash"
 
+    /** The central the Libre 3 driver owns (`plugins/libre3`, iOS). */
+    const val LIBRE3 = "app.aaps.ble.cgm.libre3"
+
     /**
      * The central the xDrip4iOS heartbeat listener owns. Connects read-only to whatever
      * transmitter xDrip4iOS itself is already talking to, only to be woken by its BLE traffic -
