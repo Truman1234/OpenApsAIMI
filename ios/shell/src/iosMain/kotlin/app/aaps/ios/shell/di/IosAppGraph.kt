@@ -74,7 +74,6 @@ import app.aaps.implementation.maintenance.KeepAliveChecks
 import app.aaps.implementation.profile.ProfileSwitchScheduler
 import app.aaps.plugins.aps.loop.runningMode.IosRunningModeExpiryScheduler
 import app.aaps.plugins.aps.loop.runningMode.RunningModeReconciler
-import app.aaps.plugins.source.Libre3NativePlugin
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
@@ -120,16 +119,11 @@ import kotlinx.coroutines.CoroutineScope
  * driver (`IosMedtrumPlugin`) and the Omnipod Dash driver (`IosOmnipodDashPlugin`, from
  * `:pump:omnipod:dashctl`) are in the `@PumpDriver` bucket below, and the Dexcom ONE+ / G7 driver
  * (`DexcomOnePlusPlugin`) is in the plain plugin map beside `VirtualPumpPlugin` and
- * `NSClientSourcePlugin`. The follower app (AAPSClient) uses the same graph; `IosAppStartup` leaves the
+ * `NSClientSourcePlugin`. So is the Libre 3 plugin (`Libre3NativePlugin`), with its iPhone side
+ * `Libre3IosHost`. The follower app (AAPSClient) uses the same graph; `IosAppStartup` leaves the
  * `@APS`, `@PumpDriver` and `@NotNSClient` buckets out of its plugin list.
  */
-@DependencyGraph(
-    AppScope::class,
-    bindingContainers = [CoreObjectsGraph::class, ClientGraphBindings::class],
-    // The Libre 3 plugin is shared code now, but it has no iPhone host yet. Until it has one it is
-    // left out, so it is absent on iOS rather than listed and dead. See `Libre3Host`.
-    excludes = [Libre3NativePlugin::class],
-)
+@DependencyGraph(AppScope::class, bindingContainers = [CoreObjectsGraph::class, ClientGraphBindings::class])
 interface IosAppGraph : MetroViewModelMultibindings {
 
     // Everything AapsAppRoot needs.

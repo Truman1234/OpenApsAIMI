@@ -2,6 +2,7 @@ package app.aaps.plugins.source
 
 import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.keys.interfaces.PreferenceItem
+import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.libre3.Libre3CgmDriver
 import app.aaps.plugins.libre3.Libre3WarmupState
 import app.aaps.plugins.libre3.identity.Libre3SensorStore
@@ -22,6 +23,14 @@ import app.aaps.plugins.libre3.identity.Libre3SensorStore
  * not the same thing as a reading.
  */
 interface Libre3Host {
+
+    /**
+     * What this phone does differently, or null when there is nothing to say.
+     *
+     * Shown as the plugin description instead of the generic one. It never locks the switch: it is
+     * for limits the person should know about before they rely on the plugin. Null on Android.
+     */
+    val platformNote: TextRef? get() = null
 
     /**
      * Give [driver] what it needs from this phone, before anything else is asked of it.
@@ -60,6 +69,21 @@ interface Libre3Host {
 
     /** Tell the user about a problem that happened while they were not looking. */
     fun alert(message: String)
+
+    /**
+     * A reading from the production sensor was stored, at [timestampMs].
+     *
+     * For a phone that suspends the app: the missed BG readings alarm
+     * (`LocalAlertUtils.checkStaleBGAlert`) runs inside the app, so a suspended app that is no
+     * longer woken by the sensor would never ring it. iPhone arms a system notification here.
+     *
+     * Nothing to do by default: on Android the app keeps running, and the periodic maintenance
+     * rings the missed-reading alarm as before.
+     */
+    fun onReadingStored(timestampMs: Long) = Unit
+
+    /** Take down what [onReadingStored] armed, because the plugin stops. Nothing by default. */
+    fun cancelMissedReadingAlarm() = Unit
 
     /**
      * The entries of the settings screen that open this plugin's own screens: status, start and

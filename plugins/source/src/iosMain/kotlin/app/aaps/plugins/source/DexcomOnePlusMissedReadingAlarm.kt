@@ -35,10 +35,20 @@ import platform.UserNotifications.UNUserNotificationCenter
  *   twice. Twice is chosen over never.
  * - It obeys the person's notification settings for the app, like every iOS notification.
  *
- * Only ONE+ readings re-arm it, because only this plugin calls it. The plugin takes it down when it
+ * Only the readings of the plugin that owns an instance re-arm it. The plugin takes it down when it
  * stops, so switching to another BG source does not leave a stale alarm behind.
+ *
+ * The Libre 3 iPhone host uses the same class with its own [identifier], so the two sources never
+ * replace or remove each other's alarm.
+ *
+ * @param identifier the iOS request id. Must stay outside the `aaps-` prefix, see [IDENTIFIER].
+ * @param logMarker the start of every log line, so a line says which source it is about.
  */
-internal class DexcomOnePlusMissedReadingAlarm(private val aapsLogger: AAPSLogger) {
+internal class DexcomOnePlusMissedReadingAlarm(
+    private val aapsLogger: AAPSLogger,
+    private val identifier: String = IDENTIFIER,
+    private val logMarker: String = "DEXCOM_ONEPLUS",
+) {
 
     // Lazy, not eager: `currentNotificationCenter()` needs an app bundle and throws without one,
     // so a field initialiser would make the host impossible to build in a test binary.
@@ -68,15 +78,15 @@ internal class DexcomOnePlusMissedReadingAlarm(private val aapsLogger: AAPSLogge
             repeats = false
         )
         // The same identifier every time: adding it again replaces the pending one.
-        val request = UNNotificationRequest.requestWithIdentifier(IDENTIFIER, content, trigger)
+        val request = UNNotificationRequest.requestWithIdentifier(identifier, content, trigger)
         center.addNotificationRequest(request) { error ->
-            if (error != null) aapsLogger.error(LTag.BGSOURCE, "DEXCOM_ONEPLUS: cannot arm the missed-reading alarm: $error")
+            if (error != null) aapsLogger.error(LTag.BGSOURCE, "$logMarker: cannot arm the missed-reading alarm: $error")
         }
     }
 
     /** Take the armed alarm down, and the delivered one with it. */
     fun disarm() {
-        val ids = listOf(IDENTIFIER)
+        val ids = listOf(identifier)
         center.removePendingNotificationRequestsWithIdentifiers(ids)
         center.removeDeliveredNotificationsWithIdentifiers(ids)
     }
@@ -86,7 +96,7 @@ internal class DexcomOnePlusMissedReadingAlarm(private val aapsLogger: AAPSLogge
         authorizationAsked = true
         center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound) { granted, _ ->
             // Without permission the alarm is armed and never seen, so it is said loudly.
-            if (!granted) aapsLogger.error(LTag.BGSOURCE, "DEXCOM_ONEPLUS: notifications not permitted, the missed-reading alarm will not appear")
+            if (!granted) aapsLogger.error(LTag.BGSOURCE, "$logMarker: notifications not permitted, the missed-reading alarm will not appear")
         }
     }
 
@@ -97,6 +107,9 @@ internal class DexcomOnePlusMissedReadingAlarm(private val aapsLogger: AAPSLogge
          * id under that prefix when the person mutes all alarms, and this one is not its own.
          */
         const val IDENTIFIER = "dexcom-oneplus-missed-reading"
+
+        /** The request id of the Libre 3 alarm. Outside the `aaps-` prefix for the same reason. */
+        const val LIBRE3_IDENTIFIER = "libre3-missed-reading"
 
         /** iOS refuses a trigger interval that is not positive. */
         private const val MIN_DELAY_SECONDS = 1.0

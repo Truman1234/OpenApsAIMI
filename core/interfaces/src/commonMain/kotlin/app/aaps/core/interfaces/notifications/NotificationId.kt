@@ -377,7 +377,16 @@ enum class NotificationId(
      * An acute insulin-delivery problem, so an alarm. Taken away by the next normal run. Appended
      * last on purpose.
      */
-    AIMI_SAFE_HOLD_ALARM(URGENT, LOOP);
+    AIMI_SAFE_HOLD_ALARM(URGENT, LOOP),
+
+    /**
+     * The Libre 3 sensor on iPhone: pairing, warm-up and the time left. Android shows the same
+     * through its own warm-up notification. Appended last on purpose, see the comment above.
+     */
+    LIBRE3_IOS_WARMUP(NORMAL, CGM),
+
+    /** A Libre 3 problem the person must see on iPhone, for example a failed promotion. Appended last on purpose. */
+    LIBRE3_IOS_ALERT(IMPORTANT, CGM);
 
     companion object {
 

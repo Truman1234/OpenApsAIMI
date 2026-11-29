@@ -35,7 +35,6 @@ import app.aaps.pump.omnipod.dashctl.ios.plugin.IosDashDriverHost
 import app.aaps.pump.omnipod.dashctl.ios.plugin.IosDashPlatform
 import app.aaps.pump.omnipod.dashctl.ios.plugin.IosOmnipodDashPlugin
 import app.aaps.shared.clientbindings.ClientGraphBindings
-import app.aaps.plugins.source.Libre3NativePlugin
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Includes
@@ -55,11 +54,7 @@ import dev.zacsweers.metro.SingleIn
  *
  * Its own database file, so a test run never touches the app's data.
  */
-@DependencyGraph(
-    AppScope::class,
-    // Libre3NativePlugin: left out for the same reason as in [IosAppGraph], no iPhone host yet.
-    excludes = [CoreBluetoothDashPlatform::class, IosPlatformBindings::class, Libre3NativePlugin::class],
-)
+@DependencyGraph(AppScope::class, excludes = [CoreBluetoothDashPlatform::class, IosPlatformBindings::class])
 interface DashQueueTestGraph {
 
     val config: Config

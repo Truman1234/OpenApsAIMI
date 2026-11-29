@@ -1,5 +1,6 @@
 package app.aaps.plugins.libre3.identity
 
+import app.aaps.plugins.libre3.slotSensorStore
 import platform.Foundation.NSUserDefaults
 
 /**
@@ -119,3 +120,16 @@ internal class Libre3SensorPrefsIos(suiteName: String) : Libre3SensorPrefs {
         }
     }
 }
+
+/**
+ * The store of one sensor slot on iPhone, without a Bluetooth central.
+ *
+ * `Libre3IosPlatform` would give the same store, but building it opens the central and asks iOS for
+ * Bluetooth. Reading what was stored about a sensor must not do that, so the store is built from
+ * the key-value files alone. Both paths read and write the same suites.
+ *
+ * @param namespace null for the slot that feeds the loop, `Libre3CgmDrivers.STAGING_NAMESPACE` for
+ *   the pre-soak.
+ */
+fun Libre3SensorStore(namespace: String? = null): Libre3SensorStore =
+    slotSensorStore(namespace) { fileName -> Libre3SensorPrefsIos(fileName) }

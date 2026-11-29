@@ -36,7 +36,19 @@ interface Libre3Platform {
  *   file. The receiver id always comes from the production file, because it is the identity of
  *   this phone and not of a sensor.
  */
-fun Libre3Platform.sensorStore(namespace: String? = null): Libre3SensorStore {
+fun Libre3Platform.sensorStore(namespace: String? = null): Libre3SensorStore =
+    slotSensorStore(namespace, ::sensorPrefs)
+
+/**
+ * The store of one slot, built on any key-value files.
+ *
+ * The same rule as [sensorStore], for a caller that has the files but must not build a whole
+ * platform: on iPhone a platform opens the Bluetooth central, and reading a stored sensor must not
+ * ask for Bluetooth.
+ *
+ * @param sensorPrefs finds or makes the key-value file of the given name.
+ */
+fun slotSensorStore(namespace: String?, sensorPrefs: (fileName: String) -> Libre3SensorPrefs): Libre3SensorStore {
     val fileName = Libre3SensorStore.prefsFileName(namespace)
     val slotPrefs = sensorPrefs(fileName)
     val identityPrefs =

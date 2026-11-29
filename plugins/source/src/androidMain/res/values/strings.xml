@@ -425,6 +425,14 @@
     <string name="libre3_presoak_cancel_confirm">Cancel pre-soak</string>
     <string name="libre3_presoak_cancel_dismiss">Keep soaking</string>
     <string name="libre3_presoak_cancel_done">Pre-soak cancelled. The sensor that feeds the loop was not touched.</string>
+    <string name="libre3_ios_caution">Libre 3, Libre 3 Plus and Libre Select over NFC and Bluetooth. This runs on iPhone, but it is new and has limits you should know before you rely on it. A Libre 3 talks to one app at a time, so scanning it here takes the sensor away from the Abbott app, Juggluco or your Android phone \u2014 do not run both. Start the sensor with the NFC scan in this plugin\'s settings. The app has to be running, or asleep in the background, to be woken by the sensor: if iPhone closes it, or you restart the phone, readings stop until you open the app again. If the missed BG readings alarm is on, iPhone still tells you when readings stop. This is software behaviour, not medical advice \u2014 talk to your care team about how you watch your glucose.</string>
+    <string name="libre3_ios_nfc_unavailable">This iPhone cannot read NFC tags, so it cannot start a Libre 3. A real iPhone with NFC is needed, not the simulator.</string>
+    <string name="libre3_ios_scan_sheet_hint">Hold the top of your iPhone near the sensor.</string>
+    <string name="libre3_ios_scan_closed">The scan closed before a sensor was read. Nothing was saved, so you can simply try again.</string>
+    <string name="libre3_ios_notice_pairing">Libre 3: pairing with the sensor. Keep the phone near it.</string>
+    <string name="libre3_ios_notice_warming">Libre 3 is warming up. Keep the phone near the sensor.</string>
+    <string name="libre3_ios_notice_warming_until" comment="%1$s=time of day when the warm-up ends. Example: Libre 3 is warming up until about 14:32. Keep the phone near the sensor.">Libre 3 is warming up until about %1$s. Keep the phone near the sensor.</string>
+    <string name="libre3_ios_notice_failed">The Libre 3 start was interrupted. Open AAPS and scan the sensor again.</string>
     <string name="cgm_driver_log_title">Sensor driver log</string>
     <string name="cgm_driver_log_refresh">Refresh</string>
     <string name="cgm_driver_log_share">Share the log</string>

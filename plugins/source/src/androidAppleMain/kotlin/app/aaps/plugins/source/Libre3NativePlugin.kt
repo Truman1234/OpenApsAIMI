@@ -117,7 +117,9 @@ class Libre3NativePlugin @Inject constructor(
         .icon(IcPluginByoda)
         .pluginName(SourceStrings.libre3_native)
         .preferencesVisibleInSimpleMode(false)
-        .description(SourceStrings.description_source_libre3_native),
+        // The host note on a phone that works with limits, the usual text everywhere else. It is read
+        // exactly where someone switches the plugin on.
+        .description(host.platformNote ?: SourceStrings.description_source_libre3_native),
     ownPreferences = Libre3IntentKey.entries + Libre3BooleanKey.entries + Libre3IntKey.entries,
     aapsLogger,
     rh,
@@ -849,6 +851,7 @@ class Libre3NativePlugin @Inject constructor(
         stopStep("warm-up notification cancel") { host.cancelWarmup(SensorSlot.PRODUCTION) }
         stopStep("pre-soak warm-up notification cancel") { host.cancelWarmup(SensorSlot.STAGING) }
         stopStep("session service stop") { host.setSessionServiceWanted(false) }
+        stopStep("missed reading alarm cancel") { host.cancelMissedReadingAlarm() }
         // Last, after the drivers are stopped. [stopped] already keeps late callbacks from making
         // a new scope.
         cancelWork()
@@ -975,6 +978,8 @@ class Libre3NativePlugin @Inject constructor(
                 if (owner !== productionWatcher) return@launch
                 sensorStore.saveLastLifeCount(Libre3Ingest.lastAcceptedLifeCount())
             }
+            // After the reading is stored, so the missed-reading alarm counts from a real reading.
+            host.onReadingStored(sample.timestampMs)
         }
     }
 

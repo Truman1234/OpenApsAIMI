@@ -60,5 +60,11 @@ class DexcomOnePlusMissedReadingAlarmTest {
     @Test
     fun theIdentifierStaysOutsideThePrefixMuteAllClears() {
         assertTrue(!DexcomOnePlusMissedReadingAlarm.IDENTIFIER.startsWith("aaps-"))
+        assertTrue(!DexcomOnePlusMissedReadingAlarm.LIBRE3_IDENTIFIER.startsWith("aaps-"))
+    }
+
+    @Test
+    fun theTwoSourcesHaveTheirOwnAlarm() {
+        assertTrue(DexcomOnePlusMissedReadingAlarm.IDENTIFIER != DexcomOnePlusMissedReadingAlarm.LIBRE3_IDENTIFIER)
     }
 }
