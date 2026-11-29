@@ -2,13 +2,13 @@ package app.aaps.plugins.source.keys
 
 import app.aaps.core.keys.interfaces.BooleanPreferenceKey
 import app.aaps.core.keys.interfaces.TextRef
-import app.aaps.plugins.source.R
+import app.aaps.plugins.source.SourceStrings
 
 enum class Libre3BooleanKey(
     override val key: String,
     override val defaultValue: Boolean,
-    private val titleResId: Int,
-    private val summaryResId: Int? = null,
+    override val title: TextRef,
+    override val summary: TextRef? = null,
     override val defaultedBySM: Boolean = false,
     override val calculatedDefaultValue: Boolean = false,
     override val engineeringModeOnly: Boolean = false,
@@ -30,11 +30,7 @@ enum class Libre3BooleanKey(
     AutoPromote(
         key = "libre3_staging_auto_promote",
         defaultValue = false,
-        titleResId = R.string.staging_auto_promote_title,
-        summaryResId = R.string.staging_auto_promote_summary,
+        title = SourceStrings.staging_auto_promote_title,
+        summary = SourceStrings.staging_auto_promote_summary,
     ),
-    ;
-
-    override val title: TextRef = TextRef.AndroidRes(titleResId)
-    override val summary: TextRef? = summaryResId?.let { TextRef.AndroidRes(it) }
 }

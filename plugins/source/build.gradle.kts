@@ -50,6 +50,9 @@ kotlin {
             dependsOn(commonMain.get())
             dependencies {
                 implementation(project(":plugins:dexcom_oneplus"))
+                // The Libre 3 driver has no jvm target either, for the same reason. Its plugin
+                // moves here from androidMain next, behind a host like the ONE+ one.
+                implementation(project(":plugins:libre3"))
             }
         }
         androidMain.get().dependsOn(androidAppleMain)
@@ -88,9 +91,6 @@ kotlin {
 
         androidMain {
             dependencies {
-                // Fork-only CGM source plugin whose wrapper is still Android only. Libre 3 stays
-                // here until it gets a shared caller, the way Dexcom ONE+ just did.
-                implementation(project(":plugins:libre3"))
                 // Native Eversense driver, a plain Android library (Android BLE and JVM
                 // BouncyCastle). Android only, so the Eversense source is absent on iOS.
                 implementation(project(":plugins:eversense"))
