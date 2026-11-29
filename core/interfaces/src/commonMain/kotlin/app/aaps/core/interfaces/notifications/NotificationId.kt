@@ -386,7 +386,10 @@ enum class NotificationId(
     LIBRE3_IOS_WARMUP(NORMAL, CGM),
 
     /** A Libre 3 problem the person must see on iPhone, for example a failed promotion. Appended last on purpose. */
-    LIBRE3_IOS_ALERT(IMPORTANT, CGM);
+    LIBRE3_IOS_ALERT(IMPORTANT, CGM),
+
+    /** The Libre 3 pre-soak sensor on iPhone: pairing and warm-up. Its own card, so it never replaces the production one. Appended last on purpose. */
+    LIBRE3_IOS_PRESOAK_WARMUP(NORMAL, CGM);
 
     companion object {
 

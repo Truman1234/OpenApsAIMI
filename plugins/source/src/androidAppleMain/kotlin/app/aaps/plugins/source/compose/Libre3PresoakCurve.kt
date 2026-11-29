@@ -19,11 +19,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.source.Libre3PresoakPoint
-import app.aaps.plugins.source.R
+import app.aaps.plugins.source.SourceStrings
 
 /**
  * The box the pre-soak curve is drawn in: the glucose range on the left, the time range at the
@@ -132,7 +132,7 @@ fun Libre3PresoakCurve(
         if (axis == null) {
             // Never a blank box: an empty chart with no words reads as a broken sensor.
             Text(
-                text = stringResource(R.string.libre3_presoak_curve_empty),
+                text = stringResource(SourceStrings.libre3_presoak_curve_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

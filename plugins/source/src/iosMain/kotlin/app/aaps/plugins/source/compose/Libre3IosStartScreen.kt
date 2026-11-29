@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -13,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.stringResource
@@ -35,18 +39,27 @@ import app.aaps.plugins.source.SourceStrings
  * - **There is no permission step.** CoreNFC needs no permission, and CoreBluetooth asks by itself
  *   the first time the driver uses Bluetooth.
  *
- * This first version starts only the sensor that feeds the loop. The pre-soak slot comes with the
- * status screen, which owns the promotion.
+ * The screen also asks **which slot** the scan is for, as on Android. That is the most safety
+ * relevant line of the feature: a pre-soak sensor written into the production file would throw away
+ * the keys of the sensor on the arm. The host chooses the store from the same value that this screen
+ * shows, see `Libre3IosHost`.
  *
  * @param reader the one NFC reader of the host. The store it writes is chosen there, so this screen
  *   can never send a scan into the wrong slot file.
- * @param onSensorScanned what to do with a sensor the NFC step has just stored. Returns the text that
- *   says why it was not started, or null when it was.
+ * @param slot the slot the next scan writes into.
+ * @param onSlotChange asked when the person picks the other slot.
+ * @param onScanStart asked with the shown slot right before the NFC sheet opens, so the host writes
+ *   the store of exactly that slot.
+ * @param onSensorScanned what to do with a sensor the NFC step has just stored, with the slot the
+ *   scan was started for. Returns the text that says why it was not started, or null when it was.
  */
 @Composable
 internal fun Libre3IosStartScreen(
     reader: Libre3NfcReaderIos,
-    onSensorScanned: (Libre3NfcScanResult) -> TextRef?,
+    slot: SensorSlot,
+    onSlotChange: (SensorSlot) -> Unit,
+    onScanStart: (SensorSlot) -> Unit,
+    onSensorScanned: (SensorSlot, Libre3NfcScanResult) -> TextRef?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -69,10 +82,22 @@ internal fun Libre3IosStartScreen(
         onDispose { reader.cancel() }
     }
 
+    val changeSlot: (SensorSlot) -> Unit = { wanted ->
+        scanned = null
+        failure = null
+        refusal = null
+        closedWithoutScan = false
+        onSlotChange(wanted)
+    }
+
     val startScan: () -> Unit = {
         failure = null
         refusal = null
         closedWithoutScan = false
+        // The slot this scan is for is fixed here, at the tap. The sheet covers the screen, so the
+        // person cannot pick the other slot while it is open.
+        val scanSlot = slot
+        onScanStart(scanSlot)
         val texts = Libre3NfcSheetTexts(
             prompt = prompt,
             done = done,
@@ -82,7 +107,7 @@ internal fun Libre3IosStartScreen(
             when (outcome) {
                 is Libre3NfcOutcome.Stored -> {
                     scanned = outcome.result
-                    refusal = onSensorScanned(outcome.result)
+                    refusal = onSensorScanned(scanSlot, outcome.result)
                 }
 
                 is Libre3NfcOutcome.Failed -> failure = outcome.failure
@@ -110,10 +135,29 @@ internal fun Libre3IosStartScreen(
                     labels = listOf(
                         stringResource(SourceStrings.libre3_step_nfc),
                         stringResource(SourceStrings.libre3_step_scan),
-                        stringResource(SourceStrings.libre3_step_warmup),
+                        stringResource(if (slot == SensorSlot.STAGING) SourceStrings.libre3_step_presoak else SourceStrings.libre3_step_warmup),
                     ),
                     compact = window.width == CgmWidth.Compact,
                 )
+            }
+
+            item(key = "slot") {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = slot == SensorSlot.PRODUCTION,
+                        onClick = { changeSlot(SensorSlot.PRODUCTION) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    ) {
+                        Text(stringResource(SourceStrings.libre3_slot_production_short))
+                    }
+                    SegmentedButton(
+                        selected = slot == SensorSlot.STAGING,
+                        onClick = { changeSlot(SensorSlot.STAGING) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    ) {
+                        Text(stringResource(SourceStrings.libre3_slot_staging_short))
+                    }
+                }
             }
 
             item(key = "state") {
@@ -142,7 +186,10 @@ internal fun Libre3IosStartScreen(
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Text(
-                            text = stringResource(SourceStrings.libre3_start_done_note),
+                            text = stringResource(
+                                if (slot == SensorSlot.STAGING) SourceStrings.libre3_presoak_done_note
+                                else SourceStrings.libre3_start_done_note
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -189,6 +236,15 @@ internal fun Libre3IosStartScreen(
 
             item(key = "help") {
                 Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.large)) {
+                    if (slot == SensorSlot.STAGING) {
+                        CgmHelpCard(
+                            title = stringResource(SourceStrings.libre3_presoak_wear_cost_title),
+                            tone = CgmCardTone.Warning,
+                            expandedByDefault = true,
+                        ) {
+                            Text(text = stringResource(SourceStrings.libre3_presoak_wear_cost), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                     CgmHelpCard(title = stringResource(SourceStrings.libre3_help_how_to_start)) {
                         Text(text = stringResource(SourceStrings.libre3_start_steps), style = MaterialTheme.typography.bodyMedium)
                     }

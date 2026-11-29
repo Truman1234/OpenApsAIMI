@@ -433,6 +433,10 @@
     <string name="libre3_ios_notice_warming">Libre 3 is warming up. Keep the phone near the sensor.</string>
     <string name="libre3_ios_notice_warming_until" comment="%1$s=time of day when the warm-up ends. Example: Libre 3 is warming up until about 14:32. Keep the phone near the sensor.">Libre 3 is warming up until about %1$s. Keep the phone near the sensor.</string>
     <string name="libre3_ios_notice_failed">The Libre 3 start was interrupted. Open AAPS and scan the sensor again.</string>
+    <string name="libre3_ios_notice_presoak_pairing">Libre 3 pre-soak: pairing with the new sensor. Keep the phone near it.</string>
+    <string name="libre3_ios_notice_presoak_warming">Libre 3 pre-soak: the new sensor is warming up. It does not feed the loop.</string>
+    <string name="libre3_ios_notice_presoak_warming_until" comment="%1$s=time of day when the warm-up ends. Example: Libre 3 pre-soak: the new sensor is warming up until about 14:32. It does not feed the loop.">Libre 3 pre-soak: the new sensor is warming up until about %1$s. It does not feed the loop.</string>
+    <string name="libre3_ios_notice_presoak_failed">The Libre 3 pre-soak start was interrupted. Open the Libre 3 status screen and scan the new sensor again.</string>
     <string name="cgm_driver_log_title">Sensor driver log</string>
     <string name="cgm_driver_log_refresh">Refresh</string>
     <string name="cgm_driver_log_share">Share the log</string>

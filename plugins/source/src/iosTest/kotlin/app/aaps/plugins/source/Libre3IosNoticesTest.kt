@@ -56,4 +56,13 @@ class Libre3IosNoticesTest {
         assertEquals(Libre3IosNotices.Decision.Dismiss, decide(Libre3WarmupState.Phase.READY))
         assertIs<Libre3IosNotices.Decision.Post>(decide(Libre3WarmupState.Phase.FAILED))
     }
+
+    @Test
+    fun thePresoakSlotUsesItsOwnWords() {
+        val presoak = Libre3IosNotices(Libre3IosNotices.Texts.PRESOAK)
+
+        val post = presoak.decide(Libre3WarmupState(phase = Libre3WarmupState.Phase.PAIRING), now)
+
+        assertEquals(SourceStrings.libre3_ios_notice_presoak_pairing, assertIs<Libre3IosNotices.Decision.Post>(post).text)
+    }
 }

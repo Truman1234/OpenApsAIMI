@@ -19,8 +19,34 @@ import app.aaps.plugins.libre3.Libre3WarmupState
  *
  * The same rule as `DexcomOnePlusIosNotices`. Plain logic with no iOS call in it, so it runs in a
  * test.
+ *
+ * One instance per sensor slot, each with its own [texts], so a pre-soak message never reads like
+ * one about the sensor that feeds the loop.
  */
-internal class Libre3IosNotices {
+internal class Libre3IosNotices(private val texts: Texts = Texts.PRODUCTION) {
+
+    /** The words of one slot. [warmingUntil] has one placeholder, the time of day the warm-up ends. */
+    data class Texts(val pairing: TextRef, val warming: TextRef, val warmingUntil: TextRef, val failed: TextRef) {
+
+        companion object {
+
+            /** The sensor that feeds the loop. */
+            val PRODUCTION = Texts(
+                pairing = SourceStrings.libre3_ios_notice_pairing,
+                warming = SourceStrings.libre3_ios_notice_warming,
+                warmingUntil = SourceStrings.libre3_ios_notice_warming_until,
+                failed = SourceStrings.libre3_ios_notice_failed,
+            )
+
+            /** The pre-soak sensor, which does not feed the loop. */
+            val PRESOAK = Texts(
+                pairing = SourceStrings.libre3_ios_notice_presoak_pairing,
+                warming = SourceStrings.libre3_ios_notice_presoak_warming,
+                warmingUntil = SourceStrings.libre3_ios_notice_presoak_warming_until,
+                failed = SourceStrings.libre3_ios_notice_presoak_failed,
+            )
+        }
+    }
 
     /** What the host should do with the card. */
     sealed interface Decision {
@@ -48,17 +74,17 @@ internal class Libre3IosNotices {
         }
 
         Libre3WarmupState.Phase.PAIRING      ->
-            postOnce(Kind.PAIRING, Decision.Post(SourceStrings.libre3_ios_notice_pairing))
+            postOnce(Kind.PAIRING, Decision.Post(texts.pairing))
 
         Libre3WarmupState.Phase.WARMING      -> {
             val endsAtMs = state.endsAtEpochMs ?: state.remainingMs?.let { nowMs + it }
             when {
                 endsAtMs != null               ->
-                    postOnce(Kind.WARMING_WITH_END, Decision.Post(SourceStrings.libre3_ios_notice_warming_until, endsAtMs))
+                    postOnce(Kind.WARMING_WITH_END, Decision.Post(texts.warmingUntil, endsAtMs))
                 // An end time once known is not taken back because one message came without it.
                 shown == Kind.WARMING_WITH_END -> Decision.Keep
                 else                           ->
-                    postOnce(Kind.WARMING, Decision.Post(SourceStrings.libre3_ios_notice_warming))
+                    postOnce(Kind.WARMING, Decision.Post(texts.warming))
             }
         }
 
@@ -66,7 +92,7 @@ internal class Libre3IosNotices {
         Libre3WarmupState.Phase.RECONNECTING -> Decision.Keep
 
         Libre3WarmupState.Phase.FAILED       ->
-            postOnce(Kind.FAILED, Decision.Post(SourceStrings.libre3_ios_notice_failed))
+            postOnce(Kind.FAILED, Decision.Post(texts.failed))
     }
 
     /** Forget what was shown, when the host has taken the card down by itself. */
