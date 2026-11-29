@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ServiceCompat
+import app.aaps.core.interfaces.resources.TextRefIdRegistry
 import app.aaps.core.interfaces.source.PromotionRejectReason
 import app.aaps.core.interfaces.source.PromotionResult
 import app.aaps.core.interfaces.source.StagingState
@@ -52,6 +53,10 @@ class Libre3PresoakFailurePathTest {
     @Before
     fun installMain() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        // The status screen is shared code now and names its strings through SourceStrings. MainApp
+        // registers the owner in production. Without it every text draws as its raw name, and
+        // "Promote this sensor" is never found.
+        TextRefIdRegistry.register("source") { name -> SourceStringIds.idOf(name) }
     }
 
     @After
