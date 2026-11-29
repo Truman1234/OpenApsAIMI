@@ -12,7 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import platform.CoreNFC.NFCISO15693RequestFlagHighDataRate
 import platform.CoreNFC.NFCISO15693TagProtocol
 import platform.CoreNFC.NFCPollingISO15693
-import platform.CoreNFC.NFCReaderErrorTagResponseError
+import platform.CoreNFC.NFCReaderTransceiveErrorTagResponseError
 import platform.CoreNFC.NFCReaderSessionInvalidationErrorUserCanceled
 import platform.CoreNFC.NFCTagProtocol
 import platform.CoreNFC.NFCTagReaderSession
@@ -228,7 +228,7 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
             val (data, error) = runBlocking { withTimeoutOrNull(COMMAND_TIMEOUT_MS) { answer.await() } }
                 ?: throw Libre3NfcException("no answer from the sensor in ${COMMAND_TIMEOUT_MS}ms", Libre3NfcFailure.LINK_LOST)
             if (error != null) {
-                val refused = error.code == NFCReaderErrorTagResponseError
+                val refused = error.code == NFCReaderTransceiveErrorTagResponseError
                 throw Libre3NfcException(
                     "command 0x${code.toString(16)} failed, code=${error.code}",
                     if (refused) Libre3NfcFailure.SENSOR_REFUSED else Libre3NfcFailure.LINK_LOST,
