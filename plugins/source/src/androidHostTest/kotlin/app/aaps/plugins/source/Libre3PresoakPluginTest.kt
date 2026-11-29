@@ -108,7 +108,7 @@ class Libre3PresoakPluginTest : TestBase() {
     }
 
     private fun newPlugin() = Libre3NativePlugin(
-        rh, aapsLogger, preferences, config, notificationManager, context, persistenceLayer, mock<BleRadioPriority>(), activePlugin,
+        rh, aapsLogger, preferences, config, notificationManager, Libre3AndroidHost(context), persistenceLayer, mock<BleRadioPriority>(), activePlugin,
     )
 
     private fun storeStagedSensor() {
@@ -360,7 +360,7 @@ class Libre3PresoakPluginTest : TestBase() {
     }
 
     private fun newPlugin(logger: AAPSLogger) = Libre3NativePlugin(
-        rh, logger, preferences, config, notificationManager, context, persistenceLayer, mock<BleRadioPriority>(), activePlugin,
+        rh, logger, preferences, config, notificationManager, Libre3AndroidHost(context), persistenceLayer, mock<BleRadioPriority>(), activePlugin,
     )
 
     private class RecordingLogger : AAPSLogger by AAPSLoggerTest() {

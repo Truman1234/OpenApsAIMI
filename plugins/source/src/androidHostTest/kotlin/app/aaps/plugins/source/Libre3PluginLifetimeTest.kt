@@ -65,7 +65,7 @@ class Libre3PluginLifetimeTest : TestBase() {
         Libre3Ingest.reset()
         Libre3MacArbiter.reset()
         plugin = Libre3NativePlugin(
-            rh, aapsLogger, preferences, config, notificationManager, context, persistenceLayer, mock<BleRadioPriority>(), activePlugin,
+            rh, aapsLogger, preferences, config, notificationManager, Libre3AndroidHost(context), persistenceLayer, mock<BleRadioPriority>(), activePlugin,
         )
     }
 

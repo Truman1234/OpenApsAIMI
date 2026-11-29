@@ -74,6 +74,7 @@ import app.aaps.implementation.maintenance.KeepAliveChecks
 import app.aaps.implementation.profile.ProfileSwitchScheduler
 import app.aaps.plugins.aps.loop.runningMode.IosRunningModeExpiryScheduler
 import app.aaps.plugins.aps.loop.runningMode.RunningModeReconciler
+import app.aaps.plugins.source.Libre3NativePlugin
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
@@ -122,7 +123,13 @@ import kotlinx.coroutines.CoroutineScope
  * `NSClientSourcePlugin`. The follower app (AAPSClient) uses the same graph; `IosAppStartup` leaves the
  * `@APS`, `@PumpDriver` and `@NotNSClient` buckets out of its plugin list.
  */
-@DependencyGraph(AppScope::class, bindingContainers = [CoreObjectsGraph::class, ClientGraphBindings::class])
+@DependencyGraph(
+    AppScope::class,
+    bindingContainers = [CoreObjectsGraph::class, ClientGraphBindings::class],
+    // The Libre 3 plugin is shared code now, but it has no iPhone host yet. Until it has one it is
+    // left out, so it is absent on iOS rather than listed and dead. See `Libre3Host`.
+    excludes = [Libre3NativePlugin::class],
+)
 interface IosAppGraph : MetroViewModelMultibindings {
 
     // Everything AapsAppRoot needs.

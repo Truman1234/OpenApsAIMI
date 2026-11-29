@@ -135,7 +135,7 @@ class Libre3PromotionTest : TestBase() {
         val plugins = mock<ActivePlugin>()
         whenever(plugins.activeCalibration).thenReturn(calibration)
         return Libre3NativePlugin(
-            rh, logger, preferences, config, notificationManager, context, persistenceLayer, mock<BleRadioPriority>(), plugins,
+            rh, logger, preferences, config, notificationManager, Libre3AndroidHost(context), persistenceLayer, mock<BleRadioPriority>(), plugins,
         )
     }
 
@@ -313,7 +313,7 @@ class Libre3PromotionTest : TestBase() {
     @Test
     fun `a thrown cutoff keeps the swap and reports that the bound failed`() = runTest {
         whenever(preferences.get(BooleanKey.BgSourceCreateSensorChange)).thenReturn(true)
-        whenever(rh.gs(app.aaps.plugins.source.R.string.libre3_presoak_promote_bound_failed))
+        whenever(rh.gs(SourceStrings.libre3_presoak_promote_bound_failed))
             .thenReturn(BOUND_FAILED_TEXT)
         val cutoff = ThrowingCutoff()
         val logger = RecordingLogger()
@@ -342,7 +342,7 @@ class Libre3PromotionTest : TestBase() {
     @Test
     fun `a failure after the cutoff leaves the swap done and does not return Ok`() = runTest {
         whenever(preferences.get(BooleanKey.BgSourceCreateSensorChange)).thenReturn(true)
-        whenever(rh.gs(app.aaps.plugins.source.R.string.libre3_presoak_promote_check_state)).thenReturn("check")
+        whenever(rh.gs(SourceStrings.libre3_presoak_promote_check_state)).thenReturn("check")
         val cutoff = StoringCutoff()
         plugin = newPlugin(logger = PromoteDoneFailsLogger(), calibration = cutoff)
         plugin.promotionAlerter = {}
@@ -391,8 +391,8 @@ class Libre3PromotionTest : TestBase() {
     @Test
     fun `a thrown bound and a thrown follow-up keep the swap and report the bound`() = runTest {
         whenever(preferences.get(BooleanKey.BgSourceCreateSensorChange)).thenReturn(true)
-        whenever(rh.gs(app.aaps.plugins.source.R.string.libre3_presoak_promote_bound_failed)).thenReturn(BOUND_FAILED_TEXT)
-        whenever(rh.gs(app.aaps.plugins.source.R.string.libre3_presoak_promote_check_state)).thenReturn("check")
+        whenever(rh.gs(SourceStrings.libre3_presoak_promote_bound_failed)).thenReturn(BOUND_FAILED_TEXT)
+        whenever(rh.gs(SourceStrings.libre3_presoak_promote_check_state)).thenReturn("check")
         val logger = RecordingLogger(PromoteDoneFailsLogger())
         val alerts = mutableListOf<String>()
         plugin = newPlugin(logger = logger, calibration = ThrowingCutoff())
@@ -409,7 +409,7 @@ class Libre3PromotionTest : TestBase() {
 
     @Test
     fun `a follow-up failure with no readable production identity is not a success`() = runTest {
-        whenever(rh.gs(app.aaps.plugins.source.R.string.libre3_presoak_promote_follow_up_no_identity)).thenReturn("missing")
+        whenever(rh.gs(SourceStrings.libre3_presoak_promote_follow_up_no_identity)).thenReturn("missing")
         val gated = GatedPreferences(productionPrefs)
         whenever(context.getSharedPreferences(PRODUCTION_PREFS_NAME, Context.MODE_PRIVATE)).thenReturn(gated)
         val logger = PromoteDoneFailsLogger()

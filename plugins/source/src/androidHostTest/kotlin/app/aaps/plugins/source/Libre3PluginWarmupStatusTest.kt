@@ -33,7 +33,7 @@ class Libre3PluginWarmupStatusTest {
 
     private val plugin = Libre3NativePlugin(
         mock<ResourceHelper>(), AAPSLoggerTest(), mock<Preferences>(), mock<Config>(), mock<NotificationManager>(),
-        context, mock<PersistenceLayer>(), mock<BleRadioPriority>(), mock<ActivePlugin>(),
+        Libre3AndroidHost(context), mock<PersistenceLayer>(), mock<BleRadioPriority>(), mock<ActivePlugin>(),
     )
 
     @Test

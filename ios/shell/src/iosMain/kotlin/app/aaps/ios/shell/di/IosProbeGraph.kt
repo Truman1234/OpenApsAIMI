@@ -22,6 +22,7 @@ import app.aaps.plugins.smoothing.UnscentedKalmanFilterPlugin
 import app.aaps.pump.medtrum.ios.IosMedtrumPlugin
 import app.aaps.pump.omnipod.dashctl.ios.plugin.IosOmnipodDashPlugin
 import app.aaps.shared.clientbindings.ClientGraphBindings
+import app.aaps.plugins.source.Libre3NativePlugin
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
@@ -58,7 +59,12 @@ import dev.zacsweers.metro.SingleIn
  * way `AppRootGraph` takes it on Android. Without it, four shared classes it builds (the bolus wizard,
  * the quick wizard and its entry, and the running mode guard) look like missing bindings.
  */
-@DependencyGraph(AppScope::class, bindingContainers = [CoreObjectsGraph::class, ClientGraphBindings::class])
+@DependencyGraph(
+    AppScope::class,
+    bindingContainers = [CoreObjectsGraph::class, ClientGraphBindings::class],
+    // Left out for the same reason as in [IosAppGraph]: no iPhone host for Libre 3 yet.
+    excludes = [Libre3NativePlugin::class],
+)
 interface IosProbeGraph {
 
     val noSmoothing: NoSmoothingPlugin

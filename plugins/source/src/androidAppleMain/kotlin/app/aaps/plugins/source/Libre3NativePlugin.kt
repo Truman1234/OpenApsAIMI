@@ -1,7 +1,5 @@
 package app.aaps.plugins.source
 
-import android.content.Context
-import android.content.Intent
 import app.aaps.core.data.model.SourceSensor
 import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.data.ue.Sources
@@ -18,7 +16,7 @@ import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.plugin.PluginDescription
-import app.aaps.core.interfaces.resources.ResourceHelper
+import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.source.BgSource
 import app.aaps.core.interfaces.source.CgmSensorAlertProvider
 import app.aaps.core.interfaces.source.CgmSensorAlertState
@@ -37,8 +35,7 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.BooleanNonKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
-import app.aaps.core.keys.interfaces.withClick
-import app.aaps.core.ui.R as CoreUiR
+import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.icons.IcPluginByoda
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.plugins.libre3.Libre3CgmDriverReal
@@ -49,15 +46,10 @@ import app.aaps.plugins.libre3.Libre3LogMarkers
 import app.aaps.plugins.libre3.Libre3LogMask
 import app.aaps.plugins.libre3.Libre3WarmupState
 import app.aaps.plugins.libre3.identity.Libre3SensorIdentity
-import app.aaps.plugins.libre3.identity.Libre3SensorStore
 import app.aaps.plugins.libre3.nfc.Libre3NfcSession
 import app.aaps.plugins.libre3.parse.Libre3PatchStatus
 import app.aaps.plugins.libre3.session.Libre3DisconnectPolicy
-import app.aaps.plugins.libre3.setContext
 import app.aaps.plugins.libre3.warmup.Libre3WarmupClock
-import app.aaps.plugins.source.activities.Libre3StartActivity
-import app.aaps.plugins.source.activities.Libre3StatusActivity
-import app.aaps.plugins.source.activities.Libre3WarmupActivity
 import app.aaps.plugins.source.compose.BgSourceComposeContent
 import app.aaps.plugins.source.keys.Libre3BooleanKey
 import app.aaps.plugins.source.keys.Libre3IntKey
@@ -68,7 +60,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.IntKey
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +73,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
 
 /**
  * Native Libre 3, Libre 3 Plus and Libre Select BG source: the BLE and NFC driver of `:plugins:libre3` runs
@@ -101,14 +94,14 @@ import kotlinx.coroutines.sync.withLock
 @IntKey(447)
 @SingleIn(AppScope::class)
 class Libre3NativePlugin @Inject constructor(
-    rh: ResourceHelper,
+    rh: TextResolver,
     aapsLogger: AAPSLogger,
     preferences: Preferences,
     config: Config,
     // Not a `val`: PluginBase already keeps it as a protected property, so a second one here would
     // shadow it. This only carries it to the super constructor.
     notificationManager: NotificationManager,
-    private val context: Context,
+    private val host: Libre3Host,
     private val persistenceLayer: PersistenceLayer,
     private val bleRadioPriority: BleRadioPriority,
     private val activePlugin: ActivePlugin,
@@ -118,13 +111,13 @@ class Libre3NativePlugin @Inject constructor(
         // No `showInList` call: the plugin is listed in every build, like the other BG sources.
         .composeContent { plugin ->
             BgSourceComposeContent(
-                title = rh.gs(R.string.libre3_native),
+                title = rh.gs(SourceStrings.libre3_native),
             )
         }
         .icon(IcPluginByoda)
-        .pluginName(TextRef.AndroidRes(R.string.libre3_native))
+        .pluginName(SourceStrings.libre3_native)
         .preferencesVisibleInSimpleMode(false)
-        .description(TextRef.AndroidRes(R.string.description_source_libre3_native)),
+        .description(SourceStrings.description_source_libre3_native),
     ownPreferences = Libre3IntentKey.entries + Libre3BooleanKey.entries + Libre3IntKey.entries,
     aapsLogger,
     rh,
@@ -133,8 +126,8 @@ class Libre3NativePlugin @Inject constructor(
     notificationManager,
 ), BgSource, Libre3GlucoseWatcher, CgmSensorStatusProvider, CgmSensorAlertProvider, StopsWithAaps, DeviceHandover {
 
-    /** The constructor argument, kept as [ResourceHelper] so string ids do not need a cast. */
-    private val resourceHelper: ResourceHelper = rh
+    /** The constructor argument, kept under its own name for the texts this plugin builds. */
+    private val resources: TextResolver = rh
 
     /**
      * Scope of the work this plugin starts: database writes of readings, the sensor change, the
@@ -216,7 +209,7 @@ class Libre3NativePlugin @Inject constructor(
      * callback still arrives on the driver's BLE thread and only the database insert moves to
      * [ioScope].
      */
-    private val ingestLock = Any()
+    private val ingestLock = AapsLock()
 
     /**
      * The watcher of one production sensor.
@@ -274,23 +267,13 @@ class Libre3NativePlugin @Inject constructor(
      * The driver's own store. The plugin reads two things from it: how far ingest had got before
      * the last restart, and where to write that mark again after every insert.
      */
-    private val sensorStore by lazy { Libre3SensorStore(context) }
-
-    /** The status bar message, so the user can leave the warm-up screen and still see progress. */
-    private val warmupNotification by lazy { Libre3WarmupNotification(context) }
+    private val sensorStore by lazy { host.slotStore(null) }
 
     /**
-     * Posts the promotion problem on the status bar. Tests replace it. The default is the real alert.
+     * Tells the user about a promotion problem through the host. Tests replace it. The default is
+     * the real alert.
      */
-    internal var promotionAlerter: (String) -> Unit = { message -> warmupNotification.alert(message) }
-
-    /**
-     * The same message for the pre-soak slot, with its own id and its own title.
-     *
-     * `by lazy`, so without a pre-soak no second message and no second channel registration is
-     * ever made.
-     */
-    private val stagingWarmupNotification by lazy { Libre3WarmupNotification(context, SensorSlot.STAGING) }
+    internal var promotionAlerter: (String) -> Unit = { message -> host.alert(message) }
 
     @Volatile
     private var warmupPhase: Libre3WarmupState.Phase = Libre3WarmupState.Phase.IDLE
@@ -315,7 +298,7 @@ class Libre3NativePlugin @Inject constructor(
     /**
      * What the driver said about the production sensor, for the CGM sensor alarms, see
      * [Libre3SensorAlerts]. Written from the driver's BLE thread, read by the alarm check, so it is
-     * guarded by its own monitor.
+     * guarded by [sensorAlertsLock].
      */
     private val sensorAlerts = Libre3SensorAlerts()
 
@@ -359,7 +342,7 @@ class Libre3NativePlugin @Inject constructor(
         get() = Libre3CgmDrivers.staging()
 
     /** The pre-soak slot's own preferences file. */
-    private val stagingStore by lazy { Libre3SensorStore(context, Libre3CgmDrivers.STAGING_NAMESPACE) }
+    private val stagingStore by lazy { host.slotStore(Libre3CgmDrivers.STAGING_NAMESPACE) }
 
     /** A pre-soak sensor is running. */
     @Volatile
@@ -395,8 +378,18 @@ class Libre3NativePlugin @Inject constructor(
      */
     private val promoteMutex = Mutex()
 
-    /** An automatic promotion is already on its way, so the next reading does not start another. */
-    private val autoPromoteInFlight = AtomicBoolean(false)
+    /**
+     * An automatic promotion is already on its way, so the next reading does not start another.
+     *
+     * Guarded by [autoPromoteLock] rather than by an `AtomicBoolean`, which is JVM only.
+     */
+    private var autoPromoteInFlight = false
+
+    /** Guards [autoPromoteInFlight]. */
+    private val autoPromoteLock = AapsLock()
+
+    /** What guards [sensorAlerts]. It used to be the object's own monitor, which is JVM only. */
+    private val sensorAlertsLock = AapsLock()
 
     /** Time of the last automatic try that was refused, see [StagingAutoPromotion.RETRY_INTERVAL_MS]. */
     @Volatile
@@ -463,7 +456,7 @@ class Libre3NativePlugin @Inject constructor(
             // keys, and the next handshake writes a pairing key of its own.
             aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: the pre-soak sensor has no pairing key")
         }
-        val nowMs = System.currentTimeMillis()
+        val nowMs = currentTimeMs()
         aapsLogger.info(
             LTag.BGSOURCE,
             "${Libre3LogMarkers.PRESOAK}: promote asked by=${if (byAuto) "auto" else "user"} " +
@@ -500,7 +493,7 @@ class Libre3NativePlugin @Inject constructor(
         // The live link is kept, so there is no gap in the glucose. Adding first and removing
         // second on purpose: a moment where both watchers fire costs one buffered reading, while
         // removing first would lose one.
-        runCatching { promoted.setContext(context) }
+        runCatching { host.attachPlatform(promoted) }
         promoted.addWatcher(productionWatcher)
         runCatching { promoted.removeWatcher(stagingWatcher) }
         // The pre-soak state goes before the pre-soak file, so a reading that is still in flight
@@ -529,10 +522,10 @@ class Libre3NativePlugin @Inject constructor(
         // be fitted onto the new one, and applied from its first minute with no warm-up left.
         // A throw does not undo the swap, and it is not a full success either.
         val boundFailure: Throwable? = try {
-            activePlugin.activeCalibration.ignoreEntriesBefore(System.currentTimeMillis())
+            activePlugin.activeCalibration.ignoreEntriesBefore(currentTimeMs())
             null
         } catch (thrown: Throwable) {
-            notifyPromotionProblem(R.string.libre3_presoak_promote_bound_failed, thrown)
+            notifyPromotionProblem(SourceStrings.libre3_presoak_promote_bound_failed, thrown)
             thrown
         }
         // Steps after the bound. A throw here is [PromotionResult.OkFollowUpFailed], with the
@@ -566,8 +559,8 @@ class Libre3NativePlugin @Inject constructor(
         if (followUpFailure != null) {
             val identityPresent = runCatching { sensorStore.loadIdentity() }.getOrNull() != null
             notifyPromotionProblem(
-                if (identityPresent) R.string.libre3_presoak_promote_check_state
-                else R.string.libre3_presoak_promote_follow_up_no_identity,
+                if (identityPresent) SourceStrings.libre3_presoak_promote_check_state
+                else SourceStrings.libre3_presoak_promote_follow_up_no_identity,
                 followUpFailure,
             )
             if (boundFailure != null) return PromotionResult.OkBoundFailed
@@ -577,8 +570,8 @@ class Libre3NativePlugin @Inject constructor(
     }
 
     /** Error log plus the status-bar alert. Does not roll the exchange back. */
-    private fun notifyPromotionProblem(textId: Int, error: Throwable) {
-        val message = resourceHelper.gs(textId)
+    private fun notifyPromotionProblem(text: TextRef, error: Throwable) {
+        val message = resources.gs(text)
         aapsLogger.error(LTag.BGSOURCE, message, error)
         promotionAlerter(message)
     }
@@ -586,27 +579,10 @@ class Libre3NativePlugin @Inject constructor(
 
     override fun getPreferenceScreenContent() = PreferenceSubScreenDef(
         key = "libre3_settings",
-        titleResId = R.string.libre3_native,
-        summaryResId = R.string.libre3_plugin_summary,
-        items = listOf(
-            Libre3IntentKey.Status.withClick {
-                context.startActivity(
-                    Intent(context, Libre3StatusActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            },
-            Libre3IntentKey.Start.withClick {
-                context.startActivity(
-                    Intent(context, Libre3StartActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            },
-            Libre3IntentKey.Warmup.withClick {
-                context.startActivity(
-                    Intent(context, Libre3WarmupActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            },
+        title = SourceStrings.libre3_native,
+        summary = SourceStrings.libre3_plugin_summary,
+        // Status, Start and Warm-up come from the host: on Android they open their own Activity.
+        items = host.screenItems(this) + listOf(
             Libre3BooleanKey.AutoPromote,
             Libre3IntKey.AutoPromoteHours,
             // The sensor age on the Overview and the calibration session both come from the
@@ -634,7 +610,7 @@ class Libre3NativePlugin @Inject constructor(
         // a repeated reading as an error.
         val recentTimestamps = try {
             persistenceLayer
-                .getBgReadingsDataFromTime(System.currentTimeMillis() - INGEST_SEED_WINDOW_MS, ascending = true)
+                .getBgReadingsDataFromTime(currentTimeMs() - INGEST_SEED_WINDOW_MS, ascending = true)
                 .filter { it.sourceSensor == SourceSensor.LIBRE_3_NATIVE }
                 .map { it.timestamp }
         } catch (t: Throwable) {
@@ -643,11 +619,11 @@ class Libre3NativePlugin @Inject constructor(
         }
         Libre3Ingest.seed(sensorStore.loadLastLifeCount(), recentTimestamps)
         // So that a sensor that stays silent after a restart is still seen as silent.
-        synchronized(sensorAlerts) { sensorAlerts.restoreLastReading(recentTimestamps.maxOrNull()) }
+        sensorAlertsLock.withLock { sensorAlerts.restoreLastReading(recentTimestamps.maxOrNull()) }
         warmupPhase = driver.warmupState().phase
         // A message that survived a restart is brought back in line with what the driver really
         // says, otherwise a stale countdown could sit in the status bar for ever.
-        warmupNotification.update(driver.warmupState())
+        host.showWarmup(SensorSlot.PRODUCTION, driver.warmupState())
         aapsLogger.info(
             LTag.BGSOURCE,
             "${Libre3LogMarkers.SESSION}: plugin start " +
@@ -676,12 +652,8 @@ class Libre3NativePlugin @Inject constructor(
     internal fun refreshSessionService() {
         runCatching {
             val wanted = sensorStore.isReadyForBle() || stagingStore.isReadyForBle()
-            if (wanted) {
-                Libre3SessionService.start(context.applicationContext)?.let { t ->
-                    aapsLogger.warn(LTag.BGSOURCE, "${Libre3LogMarkers.SESSION}: foreground service not started, ${t.message}")
-                }
-            } else {
-                Libre3SessionService.stop(context.applicationContext)
+            host.setSessionServiceWanted(wanted)?.let { t ->
+                aapsLogger.warn(LTag.BGSOURCE, "${Libre3LogMarkers.SESSION}: foreground service not started, ${t.message}")
             }
         }.onFailure { t ->
             aapsLogger.error(LTag.BGSOURCE, "${Libre3LogMarkers.SESSION}: session service refresh failed, ${t.message}", t)
@@ -784,7 +756,7 @@ class Libre3NativePlugin @Inject constructor(
                 loggedSerial = sensorStore.loadSensorChangeLoggedSerial(),
                 serialNumber = sensorStore.loadIdentity()?.serialNumber,
                 activatedAtMs = activatedAtMs,
-                nowMs = System.currentTimeMillis(),
+                nowMs = currentTimeMs(),
             ) ?: return@launch
             val result = persistenceLayer.insertCgmSourceData(
                 Sources.Libre3Native,
@@ -874,9 +846,9 @@ class Libre3NativePlugin @Inject constructor(
             stopStep("production removeWatcher") { production.removeWatcher(productionWatcher) }
             stopStep("production shutdown") { production.shutdown() }
         }
-        stopStep("warm-up notification cancel") { warmupNotification.cancel() }
-        stopStep("pre-soak warm-up notification cancel") { stagingWarmupNotification.cancel() }
-        stopStep("session service stop") { Libre3SessionService.stop(context.applicationContext) }
+        stopStep("warm-up notification cancel") { host.cancelWarmup(SensorSlot.PRODUCTION) }
+        stopStep("pre-soak warm-up notification cancel") { host.cancelWarmup(SensorSlot.STAGING) }
+        stopStep("session service stop") { host.setSessionServiceWanted(false) }
         // Last, after the drivers are stopped. [stopped] already keeps late callbacks from making
         // a new scope.
         cancelWork()
@@ -904,7 +876,7 @@ class Libre3NativePlugin @Inject constructor(
      */
     fun attachProductionDriver() {
         val current = driver
-        current.setContext(context)
+        host.attachPlatform(current)
         current.addWatcher(productionWatcher)
     }
 
@@ -924,8 +896,8 @@ class Libre3NativePlugin @Inject constructor(
         warmupPhase = state.phase
         _warmup.value = state
         _warmupStatus.value = Libre3WarmupMapper.toCgmWarmupStatus(state)
-        warmupNotification.update(state)
-        synchronized(sensorAlerts) { sensorAlerts.onWarmup(state.phase, System.currentTimeMillis()) }
+        host.showWarmup(SensorSlot.PRODUCTION, state)
+        sensorAlertsLock.withLock { sensorAlerts.onWarmup(state.phase, currentTimeMs()) }
         aapsLogger.info(
             LTag.BGSOURCE,
             "${Libre3LogMarkers.WARMUP}: phase=${state.phase} remainingMs=${state.remainingMs} msg=${state.message}",
@@ -949,7 +921,7 @@ class Libre3NativePlugin @Inject constructor(
             )
             return
         }
-        val accepted = synchronized(ingestLock) {
+        val accepted = ingestLock.withLock {
             if (owner !== productionWatcher) {
                 aapsLogger.info(
                     LTag.BGSOURCE,
@@ -974,7 +946,7 @@ class Libre3NativePlugin @Inject constructor(
             owner,
         )
         refreshProductionLifecycle()
-        synchronized(sensorAlerts) { sensorAlerts.onReading(System.currentTimeMillis()) }
+        sensorAlertsLock.withLock { sensorAlerts.onReading(currentTimeMs()) }
         val glucoseValues = listOf(Libre3Ingest.mapToGv(sample))
         ioScope()?.launch {
             if (owner !== productionWatcher) {
@@ -999,7 +971,7 @@ class Libre3NativePlugin @Inject constructor(
             // two inserts that overlap could otherwise store the lower of the two. Under the same
             // lock as the epoch, so the mark of a retired sensor can never land in the file of the
             // sensor that took over.
-            synchronized(ingestLock) {
+            ingestLock.withLock {
                 if (owner !== productionWatcher) return@launch
                 sensorStore.saveLastLifeCount(Libre3Ingest.lastAcceptedLifeCount())
             }
@@ -1016,8 +988,8 @@ class Libre3NativePlugin @Inject constructor(
             reason == Libre3DisconnectPolicy.Reason.LINK_LOST.name -> armReconnectWatchdog()
             else                                                  -> cancelReconnectWatchdog()
         }
-        synchronized(sensorAlerts) {
-            sensorAlerts.onSession(up, linkLost = reason == Libre3DisconnectPolicy.Reason.LINK_LOST.name, nowMs = System.currentTimeMillis())
+        sensorAlertsLock.withLock {
+            sensorAlerts.onSession(up, linkLost = reason == Libre3DisconnectPolicy.Reason.LINK_LOST.name, nowMs = currentTimeMs())
         }
     }
 
@@ -1054,7 +1026,7 @@ class Libre3NativePlugin @Inject constructor(
     /** Takes the health message into account for the sensor alarms. A retired sensor is ignored. */
     private fun handleProductionPatchStatus(status: Libre3PatchStatus, owner: Libre3GlucoseWatcher) {
         if (owner !== productionWatcher) return
-        synchronized(sensorAlerts) { sensorAlerts.onStatus(status) }
+        sensorAlertsLock.withLock { sensorAlerts.onStatus(status) }
     }
 
     /**
@@ -1068,7 +1040,7 @@ class Libre3NativePlugin @Inject constructor(
     override fun sensorAlertState(nowMs: Long, expiringLeadMs: Long): CgmSensorAlertState {
         val identity = runCatching { sensorStore.loadIdentity() }.getOrNull()
         val expiresAtMs = identity?.let { Libre3Staging.endOfLifeMs(it.activatedAtMs, it.wearDurationMinutes) }
-        return synchronized(sensorAlerts) {
+        return sensorAlertsLock.withLock {
             sensorAlerts.state(
                 stopped = stopped,
                 sensorStored = identity != null,
@@ -1096,7 +1068,7 @@ class Libre3NativePlugin @Inject constructor(
      * disk write of the life-count mark. Promotion calls this from the status screen's coroutine.
      */
     private fun newProductionEpoch() {
-        val retiredWatcher = synchronized(ingestLock) {
+        val retiredWatcher = ingestLock.withLock {
             val previous = productionWatcher
             productionWatcher = ProductionWatcher()
             Libre3Ingest.reset()
@@ -1112,7 +1084,7 @@ class Libre3NativePlugin @Inject constructor(
         runCatching { Libre3CgmDrivers.stagingOrNull()?.removeWatcher(retiredWatcher) }
         // What the sensor alarms knew belongs to the retired sensor. Its phase too: a retired
         // sensor that had failed must not make the new one look failed until its first event.
-        synchronized(sensorAlerts) { sensorAlerts.onNewSensor() }
+        sensorAlertsLock.withLock { sensorAlerts.onNewSensor() }
         warmupPhase = Libre3WarmupState.Phase.IDLE
     }
 
@@ -1149,7 +1121,7 @@ class Libre3NativePlugin @Inject constructor(
         }
         return runCatching {
             val presoak = stagingDriver
-            presoak.setContext(context)
+            host.attachPlatform(presoak)
             // The NFC scan has already written the new sensor into this file, so the stored serial
             // is the new one by now. The activation time tells a re-scan of the same sensor from a
             // different one.
@@ -1202,7 +1174,7 @@ class Libre3NativePlugin @Inject constructor(
         }
         runCatching {
             val presoak = stagingDriver
-            presoak.setContext(context)
+            host.attachPlatform(presoak)
             presoak.connect(deviceAddress)
             aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: BLE connect requested")
         }.onFailure { t ->
@@ -1266,7 +1238,7 @@ class Libre3NativePlugin @Inject constructor(
             stagingLastLifeCount = -1
             _stagingCurve.value = emptyList()
             val presoak = stagingDriver
-            presoak.setContext(context)
+            host.attachPlatform(presoak)
             presoak.addWatcher(stagingWatcher)
             refreshStagingLifecycle()
             refreshStagingState()
@@ -1292,7 +1264,7 @@ class Libre3NativePlugin @Inject constructor(
         )
         if (decision.warmupDone) markStagingWarmupDone() else stagingWarming = decision.warming
         _stagingWarmup.value = Libre3WarmupMapper.toCgmWarmupStatus(state)
-        runCatching { stagingWarmupNotification.update(state) }
+        runCatching { host.showWarmup(SensorSlot.STAGING, state) }
         refreshStagingState()
         aapsLogger.info(
             LTag.BGSOURCE,
@@ -1344,7 +1316,7 @@ class Libre3NativePlugin @Inject constructor(
      * so the checks on recent, real readings in [StagingAutoPromotion] are the ones that count here.
      */
     private fun maybeAutoPromote() {
-        val nowMs = System.currentTimeMillis()
+        val nowMs = currentTimeMs()
         if (nowMs - lastAutoPromoteTryMs < StagingAutoPromotion.RETRY_INTERVAL_MS) return
         if (!preferences.get(Libre3BooleanKey.AutoPromote)) return
         val delayHours = preferences.get(Libre3IntKey.AutoPromoteHours)
@@ -1361,7 +1333,10 @@ class Libre3NativePlugin @Inject constructor(
         if (decision != StagingAutoPromotion.Decision.PROMOTE) return
         // Before the claim: a stopped plugin switches nothing, and must not keep the claim.
         val scope = ioScope() ?: return
-        if (!autoPromoteInFlight.compareAndSet(false, true)) return
+        val claimed = autoPromoteLock.withLock {
+            if (autoPromoteInFlight) false else { autoPromoteInFlight = true; true }
+        }
+        if (!claimed) return
         scope.launch {
             try {
                 aapsLogger.info(
@@ -1371,16 +1346,16 @@ class Libre3NativePlugin @Inject constructor(
                 val result = promoteMutex.withLock { promoteLocked(byAuto = true) }
                 if (result is PromotionResult.Rejected) {
                     aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: auto switch refused, $result")
-                    lastAutoPromoteTryMs = System.currentTimeMillis()
+                    lastAutoPromoteTryMs = currentTimeMs()
                 } else {
                     // Any other result means the swap happened, also when a follow-up step failed.
                     notificationManager.post(
                         NotificationId.CGM_STAGING_AUTO_PROMOTED,
-                        resourceHelper.gs(R.string.staging_auto_promote_done, resourceHelper.gs(CoreUiR.string.units_format_hours, delayHours)),
+                        resources.gs(SourceStrings.staging_auto_promote_done, resources.gs(CoreUiStrings.units_format_hours, delayHours)),
                     )
                 }
             } finally {
-                autoPromoteInFlight.set(false)
+                autoPromoteLock.withLock { autoPromoteInFlight = false }
             }
         }
     }
@@ -1392,13 +1367,13 @@ class Libre3NativePlugin @Inject constructor(
             slot = SensorSlot.PRODUCTION,
             activatedAtMs = identity?.activatedAtMs ?: 0L,
             wearMinutes = identity?.wearDurationMinutes,
-            nowMs = System.currentTimeMillis(),
+            nowMs = currentTimeMs(),
         )
     }
 
     /** Puts the pre-soak slot back to "no sensor". It never touches a file. */
     private fun clearStagingState() {
-        runCatching { stagingWarmupNotification.cancel() }
+        runCatching { host.cancelWarmup(SensorSlot.STAGING) }
         stagingPresent = false
         stagingWarming = false
         stagingWarmupDone = false
@@ -1411,7 +1386,7 @@ class Libre3NativePlugin @Inject constructor(
         _stagingLifecycle.value = null
         _stagingEvidence.value = null
         _stagingState.value = StagingState.ABSENT
-        synchronized(sensorAlerts) { sensorAlerts.onStaging(StagingState.ABSENT, System.currentTimeMillis()) }
+        sensorAlertsLock.withLock { sensorAlerts.onStaging(StagingState.ABSENT, currentTimeMs()) }
     }
 
     private fun refreshStagingLifecycle() {
@@ -1426,7 +1401,7 @@ class Libre3NativePlugin @Inject constructor(
             slot = SensorSlot.STAGING,
             activatedAtMs = activatedAtMs,
             wearMinutes = identity?.wearDurationMinutes,
-            nowMs = System.currentTimeMillis(),
+            nowMs = currentTimeMs(),
         )
     }
 
@@ -1447,8 +1422,11 @@ class Libre3NativePlugin @Inject constructor(
             validReadingCount = stagingValidReadingCount,
         )
         _stagingState.value = state
-        synchronized(sensorAlerts) { sensorAlerts.onStaging(state, System.currentTimeMillis()) }
+        sensorAlertsLock.withLock { sensorAlerts.onStaging(state, currentTimeMs()) }
     }
+
+    /** Phone time in milliseconds. `Clock.System`, because `System.currentTimeMillis` is JVM only. */
+    private fun currentTimeMs(): Long = Clock.System.now().toEpochMilliseconds()
 
     companion object {
 

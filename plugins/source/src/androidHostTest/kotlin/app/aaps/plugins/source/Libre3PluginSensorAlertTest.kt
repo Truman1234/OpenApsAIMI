@@ -42,7 +42,7 @@ class Libre3PluginSensorAlertTest {
 
     private fun newPlugin() = Libre3NativePlugin(
         mock<ResourceHelper>(), AAPSLoggerTest(), mock<Preferences>(), mock<Config>(), mock<NotificationManager>(),
-        context, mock<PersistenceLayer>(), mock<BleRadioPriority>(), mock<ActivePlugin>(),
+        Libre3AndroidHost(context), mock<PersistenceLayer>(), mock<BleRadioPriority>(), mock<ActivePlugin>(),
     )
 
     private val plugin = newPlugin()
