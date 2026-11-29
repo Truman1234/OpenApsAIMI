@@ -35,6 +35,17 @@
 	     entitlement that Apple grants on request only. -->
 	<key>com.apple.developer.usernotifications.time-sensitive</key>
 	<true/>
+	<!-- NFC Tag Reading, for the Libre 3 driver (Libre3NfcReaderIos). The sensor is an ISO 15693
+	     tag; CoreNFC reads it with NFCTagReaderSession, which needs the TAG format here. Without it
+	     iOS ends the NFC sheet with an error at once. The text iOS shows the first time is
+	     NFCReaderUsageDescription in the project's build settings (INFOPLIST_KEY_...).
+	     Not in Personal.entitlements: as far as known Apple does not give NFC Tag Reading to a
+	     Personal Team, and a capability it refuses stops Xcode from making a profile at all.
+	     Automatic signing adds the capability to the App ID. -->
+	<key>com.apple.developer.nfc.readersession.formats</key>
+	<array>
+		<string>TAG</string>
+	</array>
 	<!-- The App Group the home screen widgets read from (widget-live-activity-xcode-howto.md, section 8).
 	     AAPS_APP_GROUP_ID is in Signing.xcconfig. Not in Personal.entitlements: a free account has no
 	     App Groups. -->
