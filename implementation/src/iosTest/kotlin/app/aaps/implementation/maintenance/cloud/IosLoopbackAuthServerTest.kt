@@ -11,6 +11,7 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import platform.posix.AF_INET
@@ -157,10 +158,12 @@ class IosLoopbackAuthServerTest {
     fun `a newer sign in gets its own redirect`() = runTest {
         val port = nextPort++
         assertTrue(server.start(port))
-        val first = async { server.awaitCallback(expectedState = "first", timeoutMs = 5_000) }
+        // UNDISPATCHED so each wait is bound to its sign in at the call, as in the app, and not
+        // later, when the test scheduler starts it.
+        val first = async(start = CoroutineStart.UNDISPATCHED) { server.awaitCallback(expectedState = "first", timeoutMs = 5_000) }
 
         assertTrue(server.start(port), "restarting on the same port failed: ${logger.errors}")
-        val second = async { server.awaitCallback(expectedState = "second", timeoutMs = 5_000) }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { server.awaitCallback(expectedState = "second", timeoutMs = 5_000) }
         assertTrue(requestLoopback(port, "GET /oauth/callback?code=the-new-code&state=second HTTP/1.1"))
 
         assertEquals("the-new-code", assertIs<OAuthCallback.Result.Code>(second.await()).code)

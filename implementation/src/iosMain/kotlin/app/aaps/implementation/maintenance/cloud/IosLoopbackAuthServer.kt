@@ -42,6 +42,7 @@ import platform.posix.socket
 import platform.posix.socklen_tVar
 import platform.posix.timeval
 import platform.posix.uint32_tVar
+import kotlin.concurrent.Volatile
 
 /**
  * The local listener that catches the end of a Google sign in.
@@ -69,6 +70,8 @@ import platform.posix.uint32_tVar
 @OptIn(ExperimentalForeignApi::class)
 class IosLoopbackAuthServer(private val aapsLogger: AAPSLogger) {
 
+    /** Volatile because a wait reads it on the caller's thread while [start] and [stop] write it. */
+    @Volatile
     private var listenSocket: Int = -1
 
     /**
@@ -76,7 +79,7 @@ class IosLoopbackAuthServer(private val aapsLogger: AAPSLogger) {
      * number cannot say that: a closed descriptor is reused, and the new socket usually gets the
      * very number the old one had.
      */
-    @kotlin.concurrent.Volatile
+    @Volatile
     private var generation: Int = 0
 
     /**
@@ -146,11 +149,17 @@ class IosLoopbackAuthServer(private val aapsLogger: AAPSLogger) {
      *   returned: the browser is told the sign in failed and the wait carries on, because the real
      *   one may still be coming.
      */
-    suspend fun awaitCallback(expectedState: String, timeoutMs: Long): OAuthCallback.Result? = withContext(Dispatchers.IO) {
+    suspend fun awaitCallback(expectedState: String, timeoutMs: Long): OAuthCallback.Result? {
+        // Read here, at the call, and not inside the IO block below. The IO block can start later,
+        // after a newer sign in has already called start(). It would then read the newer socket and
+        // generation, wait as if it were the newer sign in, and take its redirect with the wrong state.
         val listening = listenSocket
         val mine = generation
-        if (listening < 0) return@withContext null
+        if (listening < 0) return null
+        return waitOn(listening, mine, expectedState, timeoutMs)
+    }
 
+    private suspend fun waitOn(listening: Int, mine: Int, expectedState: String, timeoutMs: Long): OAuthCallback.Result? = withContext(Dispatchers.IO) {
         // Closed however this ends - answered, timed out, failed or cancelled. Leaving it open left a
         // fixed, well known port listening for the life of the app, still accepting anything with a
         // `code` on it, and was also why a second sign in found the port already held.
