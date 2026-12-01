@@ -93,6 +93,22 @@ machine you are on. On macOS these rules replace the Windows ones:
       but the archive is a linker input (the `flags.txt` and `archive.sha256` beside it are only for
       the script's own cache check).
     - The device target has `build-uam24-device-arm64.sh`. `iosSimulatorArm64Test` does not need it.
+- **Gradle runs simulator tests standalone, and some Apple frameworks do not work there.** By
+  default `iosSimulatorArm64Test` starts the test binary with `simctl spawn --standalone`, without a
+  booted simulator. Core Image then draws nothing: a filter still makes its image, but
+  `createCGImage` returns null and `render(toBitmap)` writes no pixel. This looks exactly like a code
+  bug, or like a broken simulator runtime. On 2026-12-01 `QrCodeIosTest` in `:plugins:sync` failed
+  like this, and two simulator runtimes were deleted for nothing before the real cause was found.
+  Check it by running the same binary on a booted simulator:
+  ```
+  xcrun simctl create probe "iPhone 16" com.apple.CoreSimulator.SimRuntime.iOS-27-2
+  xcrun simctl boot probe
+  xcrun simctl spawn probe <module>/build/bin/iosSimulatorArm64/debugTest/test.kexe --ktest_filter='<test class>.*'
+  xcrun simctl shutdown probe
+  xcrun simctl delete probe
+  ```
+  If it passes there and fails with `spawn --standalone`, the module needs `standalone.set(false)`
+  and a booted simulator. `plugins/sync/build.gradle.kts` does this.
 
 ### What each machine can run
 
