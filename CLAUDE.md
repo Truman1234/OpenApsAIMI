@@ -107,8 +107,10 @@ machine you are on. On macOS these rules replace the Windows ones:
   xcrun simctl shutdown probe
   xcrun simctl delete probe
   ```
-  If it passes there and fails with `spawn --standalone`, the module needs `standalone.set(false)`
-  and a booted simulator. `plugins/sync/build.gradle.kts` does this.
+  If it passes there and fails with `spawn --standalone`, the code is fine and the framework is the
+  problem. Best is to not need the framework in that code, as upstream did for the QR code
+  (`aa9bbec4b8`, a Kotlin encoder instead of Core Image). Otherwise the module needs
+  `standalone.set(false)` on its `KotlinNativeSimulatorTest` tasks and a booted simulator.
 
 ### What each machine can run
 

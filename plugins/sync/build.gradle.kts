@@ -1,5 +1,3 @@
-import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
-
 plugins {
     id("kmp-android-library")
     alias(libs.plugins.compose.compiler)
@@ -201,20 +199,4 @@ dependencies {
 configurations.named("androidDeviceTestImplementation") {
     exclude(group = "org.junit.jupiter")
     exclude(group = "org.junit.platform")
-}
-
-// Core Image draws nothing in a standalone simulator process: the QR code for client pairing comes
-// out empty there, while the same test passes on a booted simulator. So these tests run on a booted
-// simulator. The simulator is not shut down afterwards, because it may be one the user is using.
-val simulatorExec = providers
-tasks.withType<KotlinNativeSimulatorTest>().configureEach {
-    standalone.set(false)
-    val simulator = device
-    doFirst {
-        // "Already booted" is not an error here.
-        simulatorExec.exec {
-            commandLine("xcrun", "simctl", "boot", simulator.get())
-            isIgnoreExitValue = true
-        }.result.get()
-    }
 }
