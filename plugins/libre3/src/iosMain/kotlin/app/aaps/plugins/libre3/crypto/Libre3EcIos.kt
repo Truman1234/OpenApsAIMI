@@ -1,40 +1,53 @@
 package app.aaps.plugins.libre3.crypto
 
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.usePinned
+import platform.CoreCrypto.CC_SHA256
+import platform.CoreCrypto.CC_SHA256_DIGEST_LENGTH
+
 /**
- * The iOS half of the curve work is not written yet.
+ * The iOS half of the curve work.
  *
- * Each of these refuses out loud rather than answering with something made up, which is the rule
- * stated on the shared declarations: a wrong point or a wrong secret would not fail, it would pair
- * wrongly. No iOS build can reach them today anyway - the fixed tables of the pairing scheme are
- * packaged as JVM classpath resources, so `Libre3RuntimeTables.pairingTablesPresent` is already
- * false on Apple and the driver stands down before a session starts.
+ * The arithmetic is [Libre3P256Math], plain Kotlin, because Apple offers no big number type that
+ * Kotlin can reach, and CryptoKit is Swift only. Only two things come from the system: the secure
+ * random ([libre3SecureRandom], `arc4random_buf`) and SHA-256 (CommonCrypto).
  *
- * What an iOS version needs: P-256 key generation, key agreement and signature checking, which
- * CryptoKit offers as `P256.KeyAgreement` and `P256.Signing`, plus a big whole number type for
- * [libre3P256ScalarMultiply], which CryptoKit does **not** offer. That last one is the real piece
- * of work.
+ * Until 2026-12-02 every function here threw "not written for this platform yet". This comment
+ * then said no iOS build could reach them, because the pairing tables were missing on Apple. That
+ * was wrong: a real Libre 3 Plus started on an iPhone reached [libre3P256ScalarMultiply] and failed
+ * every connect with that message.
  */
 
-private const val NOT_YET = "the Libre 3 curve work is not written for this platform yet"
-
 internal actual fun libre3P256GenerateKeyPair(): Libre3P256KeyPairBytes =
-    throw Libre3CryptoException("$NOT_YET: cannot make a key pair")
+    Libre3P256Math.generateKeyPair(libre3SecureRandom())
 
 internal actual fun libre3P256ValidateKeyMaterial(privateScalarBE: ByteArray, publicPoint65: ByteArray): Unit =
-    throw Libre3CryptoException("$NOT_YET: cannot check key material")
+    Libre3P256Math.validateKeyMaterial(privateScalarBE, publicPoint65)
 
 internal actual fun libre3P256SharedSecret(privateScalarBE: ByteArray, peerPoint65: ByteArray): ByteArray =
-    throw Libre3CryptoException("$NOT_YET: cannot agree a shared secret")
+    Libre3P256Math.sharedSecret(privateScalarBE, peerPoint65)
 
 internal actual fun libre3VerifyEcdsaSha256(
     signerPoint65: ByteArray,
     payload: ByteArray,
     derSignature: ByteArray,
-): Boolean =
-    throw Libre3CryptoException("$NOT_YET: cannot check a signature")
+): Boolean = Libre3P256Math.verifyEcdsa(signerPoint65, sha256(payload), derSignature)
 
 internal actual fun libre3P256ScalarMultiply(
     scalarWindowLE: ByteArray,
     sensorPointXYBE: ByteArray,
-): Libre3P256Window70 =
-    throw Libre3CryptoException("$NOT_YET: cannot multiply a point")
+): Libre3P256Window70 = Libre3P256Math.scalarMultiplyWindow(scalarWindowLE, sensorPointXYBE)
+
+/** SHA-256 from CommonCrypto, the same call as `IosTidepoolOAuth.sha256`. */
+@OptIn(ExperimentalForeignApi::class, ExperimentalUnsignedTypes::class)
+private fun sha256(input: ByteArray): ByteArray {
+    val out = UByteArray(CC_SHA256_DIGEST_LENGTH)
+    input.usePinned { inPin ->
+        out.usePinned { outPin ->
+            CC_SHA256(if (input.isEmpty()) null else inPin.addressOf(0), input.size.convert(), outPin.addressOf(0))
+        }
+    }
+    return out.toByteArray()
+}

@@ -63,10 +63,8 @@ internal expect fun libre3VerifyEcdsaSha256(
 /**
  * The point multiply of the first pairing scheme.
  *
- * This one is plain arithmetic and not a service of the phone. It is asked of the platform only
- * because Kotlin has no shared big whole number type, so the modular arithmetic of the curve has
- * nowhere to live in common code. If one ever lands here, this call can move with it and nothing
- * around it has to change.
+ * This one is plain arithmetic and not a service of the phone. Android does it with `BigInteger`;
+ * iOS uses the shared [Libre3P256Math]. The two are checked against each other on the JVM.
  *
  * @param scalarWindowLE the sensor maker's seventy byte window, low byte first. It is **not**
  *   reduced first: the original walks every bit it finds.

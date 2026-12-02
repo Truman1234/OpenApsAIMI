@@ -26,6 +26,7 @@ import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.ComposeScreenContent
 import app.aaps.plugins.libre3.Libre3CgmDrivers
 import app.aaps.plugins.libre3.Libre3CgmDriver
+import app.aaps.plugins.libre3.Libre3IosLog
 import app.aaps.plugins.libre3.Libre3IosPlatform
 import app.aaps.plugins.libre3.Libre3LogMarkers
 import app.aaps.plugins.libre3.Libre3WarmupState
@@ -69,6 +70,7 @@ import kotlin.time.Clock
  *   message only when it changes.
  * - [onReadingStored] arms the missed-reading alarm as a local notification, so a suspended app
  *   still tells the person when readings stop. See `DexcomOnePlusMissedReadingAlarm`.
+ * - The driver's own log lines go to aaps.log through [Libre3IosLog], set when this host is built.
  *
  * ## What is not there yet
  *
@@ -91,6 +93,12 @@ class Libre3IosHost(
     private val preferences: () -> Preferences,
     private val profileUtil: () -> ProfileUtil,
 ) : Libre3Host {
+
+    init {
+        // The shared driver logs through `libre3LogWrite`; on iPhone that needs the AAPS logger, or
+        // its lines would only reach the Xcode console and never aaps.log.
+        Libre3IosLog.logger = aapsLogger
+    }
 
     /**
      * Built on first use, never while the dependency graph is being assembled.
