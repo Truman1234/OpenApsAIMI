@@ -281,6 +281,13 @@ class Libre3NativePlugin @Inject constructor(
     @Volatile
     private var warmupPhase: Libre3WarmupState.Phase = Libre3WarmupState.Phase.IDLE
 
+    /**
+     * Phone time when the production driver last went into [Libre3WarmupState.Phase.CONNECTING], or
+     * 0 when it is not connecting. Read by the reconnect watchdog.
+     */
+    @Volatile
+    private var connectingSinceMs: Long = 0L
+
     private val _warmup = MutableStateFlow(Libre3WarmupState(phase = Libre3WarmupState.Phase.IDLE))
 
     /** Live warm-up and session state of the native driver, read by the status and warm-up screens. */
@@ -897,6 +904,8 @@ class Libre3NativePlugin @Inject constructor(
     override fun onError(message: String, fatal: Boolean) = handleProductionError(message, fatal)
 
     private fun handleProductionWarmup(state: Libre3WarmupState) {
+        if (state.phase != Libre3WarmupState.Phase.CONNECTING) connectingSinceMs = 0L
+        else if (warmupPhase != Libre3WarmupState.Phase.CONNECTING) connectingSinceMs = currentTimeMs()
         warmupPhase = state.phase
         _warmup.value = state
         _warmupStatus.value = Libre3WarmupMapper.toCgmWarmupStatus(state)
@@ -1036,12 +1045,28 @@ class Libre3NativePlugin @Inject constructor(
      * One watch at a time: a new one replaces the old, so a session that goes up and down does not
      * leave a queue of them behind. It does nothing when the driver has already brought the session
      * back by itself, which is the normal case.
+     *
+     * It also waits while the driver is in the middle of a connect that started less than
+     * [CONNECTING_GRACE_MS] ago. Asking again tears that connect down. On an iPhone (2026-12-02) this
+     * killed a link that came up in the same second, because iOS woke the app for the link and the
+     * watchdog's time had run out while the app was asleep. A connect that has run longer than that
+     * is treated as stuck, and the watchdog asks again as before.
      */
     private fun armReconnectWatchdog() {
         reconnectWatchdog?.cancel()
         reconnectWatchdog = ioScope()?.launch {
             delay(RECONNECT_WATCHDOG_MS)
-            if (driver.isSessionUp()) return@launch
+            while (true) {
+                if (driver.isSessionUp()) return@launch
+                val since = connectingSinceMs
+                val connectingForMs = if (since > 0L) currentTimeMs() - since else Long.MAX_VALUE
+                if (connectingForMs >= CONNECTING_GRACE_MS) break
+                aapsLogger.info(
+                    LTag.BGSOURCE,
+                    "${Libre3LogMarkers.SESSION}: session still down, but a connect is running for ${connectingForMs / 1000} s, not asking again yet",
+                )
+                delay(CONNECTING_GRACE_MS - connectingForMs + 1_000L)
+            }
             val identity = sensorStore.loadIdentity() ?: return@launch
             aapsLogger.info(
                 LTag.BGSOURCE,
@@ -1483,5 +1508,11 @@ class Libre3NativePlugin @Inject constructor(
          * user is not left without glucose for a quarter of an hour.
          */
         private const val RECONNECT_WATCHDOG_MS = 5L * 60L * 1000L
+
+        /**
+         * How long a running connect is left alone by the watchdog. Longer than the 4 minutes the
+         * iPhone driver keeps a request for the known sensor open, so a normal wait is never cut.
+         */
+        private const val CONNECTING_GRACE_MS = 6L * 60L * 1000L
     }
 }

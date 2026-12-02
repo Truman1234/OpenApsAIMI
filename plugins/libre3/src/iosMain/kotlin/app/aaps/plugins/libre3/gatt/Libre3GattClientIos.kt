@@ -136,6 +136,27 @@ internal class Libre3GattClientIos(
     @Volatile
     private var linkUp = false
 
+    /**
+     * The peripheral whose connect request was left open after a wait for it ran out (see
+     * [awaitReady]), or null. iOS keeps that request, also while the app is asleep, and wakes the app
+     * when the sensor comes back. It is cancelled only by [disconnect] or by a connect to another
+     * peripheral.
+     */
+    @Volatile
+    private var parkedId: String? = null
+
+    /** True when the request in [parkedId] came up while no attempt was running. */
+    @Volatile
+    private var parkedUp = false
+
+    /**
+     * Peripherals whose request this client cancelled itself. iOS reports the end of such a request
+     * as a link down with status 0, sometimes after a new request for the same peripheral has
+     * already started. That report belongs to the old request and is dropped (see [onLink]). Guarded
+     * by [stateLock].
+     */
+    private val cancelledByUs = mutableSetOf<String>()
+
     /** True after [disconnect]. A client that is connecting or connected is not retired. */
     fun isRetired(): Boolean = retired
 
@@ -175,7 +196,15 @@ internal class Libre3GattClientIos(
         libre3Sleep(SCAN_HANDOFF_MS)
         if (cancelled) return
         resetLink()
-        tryConnect(next, CONNECT_TIMEOUT_MS)
+        if (next == known) {
+            // Never end an attempt on the known sensor with no request open: in the background a
+            // scan finds nothing, and only an open request can wake the app (2 hours lost on
+            // 2026-12-02 when this fell back to a scan).
+            val latch = startConnect(known) ?: return
+            awaitReady(latch, KNOWN_REQUEST_OPEN_MS, keepRequestOnTimeout = true)
+        } else {
+            tryConnect(next, CONNECT_TIMEOUT_MS)
+        }
     }
 
     /**
@@ -227,15 +256,17 @@ internal class Libre3GattClientIos(
                             "peripheral open",
                     )
                 }
-                awaitReady(latch, if (linkUp) 0L else KNOWN_REQUEST_OPEN_MS)
+                awaitReady(latch, if (linkUp) 0L else KNOWN_REQUEST_OPEN_MS, keepRequestOnTimeout = true)
                 null
             }
 
             first == LINK_ANSWER          -> {
                 if (awaitReady(latch, 0L)) return null
                 if (cancelled) return null
-                Libre3Log.w("${Libre3LogMarkers.SESSION}: the known peripheral did not come up, looking for the sensor")
-                scanFor(deviceName, SCAN_TIMEOUT_MS)
+                // Ask the known peripheral again with an open request. A scan alone would find
+                // nothing in the background and leave nothing that can wake the app.
+                Libre3Log.w("${Libre3LogMarkers.SESSION}: the known peripheral did not come up, asking it again")
+                known
             }
 
             else                          -> {
@@ -313,6 +344,11 @@ internal class Libre3GattClientIos(
      *   peripheral.
      */
     private fun startConnect(peripheralId: String): CompletableDeferred<String>? {
+        val parked = parkedId
+        val parkedLinkUp = parked == peripheralId && parkedUp
+        parkedId = null
+        parkedUp = false
+        if (parked != null && parked != peripheralId) cancelRequest(parked)
         val latch = CompletableDeferred<String>()
         servicesLeft = 0
         ready = latch
@@ -326,6 +362,13 @@ internal class Libre3GattClientIos(
             linkDown = true
             return null
         }
+        if (parkedLinkUp) {
+            // The open request came up between two attempts. Its "link up" was heard while no
+            // attempt owned it, so the channels are looked up now instead of waiting for it again.
+            Libre3Log.i("${Libre3LogMarkers.SESSION}: the open request came up while waiting, discovering channels")
+            linkUp = true
+            central.discoverServices(peripheralId)
+        }
         return latch
     }
 
@@ -334,7 +377,7 @@ internal class Libre3GattClientIos(
      *
      * @return true when the link is ready. On false the link has already been cancelled.
      */
-    private fun awaitReady(latch: CompletableDeferred<String>, timeoutMs: Long): Boolean {
+    private fun awaitReady(latch: CompletableDeferred<String>, timeoutMs: Long, keepRequestOnTimeout: Boolean = false): Boolean {
         var outcome = runBlocking { withTimeoutOrNull(timeoutMs) { latch.await() } }
         // A link that is already up when the time runs out only needs its channels. On a real
         // sensor it came up in the very second the limit was reached and was then thrown away.
@@ -349,6 +392,18 @@ internal class Libre3GattClientIos(
             connected = true
             Libre3Log.i("${Libre3LogMarkers.SESSION}: link up, channels known")
             return true
+        }
+        if (outcome == null && keepRequestOnTimeout && !cancelled && !linkUp) {
+            // Nothing answered at all. The request stays with iOS, so the app is woken when the
+            // sensor is back, also during the pause before the driver's next attempt.
+            Libre3Log.i("${Libre3LogMarkers.SESSION}: no answer, the request stays open so iOS can wake the app")
+            parkedId = linkId
+            connected = false
+            linkDown = true
+            ready = null
+            linkId = null
+            releaseWaiters()
+            return false
         }
         Libre3Log.w("${Libre3LogMarkers.SESSION}: connect failed, ${outcome ?: "no answer in time"}")
         closeLink(retire = false)
@@ -395,8 +450,18 @@ internal class Libre3GattClientIos(
         releaseWaiters()
         val id = linkId
         linkId = null
-        if (id != null) central.cancel(id)
-        if (retire) retired = true
+        if (id != null) cancelRequest(id)
+        if (retire) {
+            parkedId?.let { if (it != id) cancelRequest(it) }
+            parkedId = null
+            retired = true
+        }
+    }
+
+    /** Cancels the request for [id] and remembers that the link down which follows is ours. */
+    private fun cancelRequest(id: String) {
+        stateLock.withLock { cancelledByUs.add(id) }
+        central.cancel(id)
     }
 
     // -- channels and writes ---------------------------------------------------------------------
@@ -583,7 +648,19 @@ internal class Libre3GattClientIos(
     }
 
     private fun onLink(event: BleCentralEvent.Link) {
-        if (event.id != linkId) return
+        if (!event.connected && event.status == 0) {
+            val ours = stateLock.withLock { cancelledByUs.remove(event.id) }
+            if (ours) {
+                // The end of a request this client cancelled. On 2026-12-02 it reached the new
+                // request for the same sensor a moment later and was read as its failure.
+                Libre3Log.i("${Libre3LogMarkers.SESSION}: end of a cancelled request ***${event.id.takeLast(5)} ignored")
+                return
+            }
+        }
+        if (event.id != linkId) {
+            if (event.id == parkedId) parkedUp = event.connected && event.status == 0
+            return
+        }
         if (event.connected && event.status == 0) {
             linkUp = true
             Libre3Log.i("${Libre3LogMarkers.SESSION}: link up, discovering channels")
