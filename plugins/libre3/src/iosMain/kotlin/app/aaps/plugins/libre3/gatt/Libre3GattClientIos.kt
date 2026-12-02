@@ -153,6 +153,10 @@ internal class Libre3GattClientIos(
         val deviceName = Libre3IosPeripheralBook.deviceNameOf(deviceAddress)
         val known = book.peripheralFor(deviceName)
         val next = if (known != null) {
+            if (!radio.awaitHungUp(known, HANG_UP_WAIT_MS)) {
+                Libre3Log.w("${Libre3LogMarkers.SESSION}: the restored link did not go down in time, connecting anyway")
+            }
+            if (cancelled) return
             Libre3Log.i(
                 "${Libre3LogMarkers.SESSION}: connecting the known peripheral of " +
                     "${Libre3LogMask.mac(deviceAddress)}, scanning at the same time",
@@ -688,6 +692,9 @@ internal class Libre3GattClientIos(
          * retry still gets its turn first.
          */
         const val KNOWN_REQUEST_OPEN_MS = 4L * 60_000L
+
+        /** How long a connect waits for a restored link to the same sensor to end first. */
+        const val HANG_UP_WAIT_MS = 5_000L
 
         /** Extra time for a link that is up but whose channels are not known yet. */
         const val LINK_UP_GRACE_MS = 10_000L

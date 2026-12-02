@@ -6,6 +6,9 @@ import app.aaps.core.interfaces.pump.ble.session.BleCentralEvent
 import app.aaps.core.interfaces.pump.ble.session.CoreBluetoothCentral
 import app.aaps.plugins.libre3.Libre3Log
 import app.aaps.plugins.libre3.Libre3LogMarkers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Sends the events of the one Libre 3 central to every GATT client, and owns the one scan.
@@ -45,6 +48,12 @@ internal class Libre3IosRadio(private val central: CoreBluetoothCentral) {
     private val lock = AapsLock()
     private val clients = mutableListOf<Libre3GattClientIos>()
     private val scanDemand = mutableSetOf<Libre3GattClientIos>()
+
+    /**
+     * Restored links that were hung up on, each with a wait that ends when iOS reports that link
+     * down. Guarded by [lock].
+     */
+    private val hangingUp = mutableMapOf<String, CompletableDeferred<Unit>>()
 
     /**
      * Adds [client] and drops clients that have already finished their link.
@@ -88,7 +97,28 @@ internal class Libre3IosRadio(private val central: CoreBluetoothCentral) {
         Libre3Log.i("${Libre3LogMarkers.SCAN}: scan stopped")
     }
 
+    /**
+     * Waits until a restored link to [id] that was hung up on is really down.
+     *
+     * Hanging up does not end the link at once. On a real phone (2026-12-02) the new connect to the
+     * same sensor came while the old link was still up: iOS reported it as connected at once, the
+     * short pairing started on it, and the link then went down 4 seconds later (status 7), which
+     * cost 2 minutes. Waiting for the old link to end first gives the new one a clean start.
+     *
+     * @return true when there was nothing to wait for or the old link went down in time.
+     */
+    fun awaitHungUp(id: String, timeoutMs: Long): Boolean {
+        val wait = lock.withLock { hangingUp[id] } ?: return true
+        Libre3Log.i("${Libre3LogMarkers.SESSION}: waiting for the restored link ***${id.takeLast(5)} to go down")
+        val done = runBlocking { withTimeoutOrNull(timeoutMs) { wait.await() } } != null
+        lock.withLock { hangingUp.remove(id) }
+        return done
+    }
+
     fun onEvent(event: BleCentralEvent) {
+        if (event is BleCentralEvent.Link && !event.connected) {
+            lock.withLock { hangingUp.remove(event.id) }?.complete(Unit)
+        }
         val targets = lock.withLock { clients.toList() }
         targets.forEach { it.onEvent(event) }
         // After the clients, so a client that recognised one of these ids as its own link has
@@ -107,6 +137,7 @@ internal class Libre3IosRadio(private val central: CoreBluetoothCentral) {
             "${Libre3LogMarkers.SESSION}: iOS started the app again and handed back ${ids.size} " +
                 "peripheral(s); the Libre 3 driver takes none of them over",
         )
+        lock.withLock { ids.forEach { hangingUp[it] = CompletableDeferred() } }
         ids.forEach { id ->
             Libre3Log.i("${Libre3LogMarkers.SESSION}: releasing restored peripheral ***${id.takeLast(5)}")
             central.release(id)
