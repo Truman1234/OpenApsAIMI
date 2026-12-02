@@ -1,5 +1,6 @@
 package app.aaps.pump.omnipod.dashctl.ios.store
 
+import app.aaps.core.interfaces.ios.KeychainQuery
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.pump.omnipod.dashctl.session.DashPodState
@@ -11,10 +12,9 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
-import platform.CoreFoundation.CFDictionaryRef
 import platform.CoreFoundation.CFTypeRefVar
+import platform.CoreFoundation.kCFBooleanTrue
 import platform.Foundation.CFBridgingRelease
-import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
 import platform.Foundation.base64EncodedStringWithOptions
 import platform.Foundation.create
@@ -92,17 +92,30 @@ class DashKeychainStateStore(
 
     // -- Keychain -----------------------------------------------------------
 
-    private fun itemQuery(): Map<Any?, Any?> = mapOf(
-        kSecClass to kSecClassGenericPassword,
-        kSecAttrService to service,
-        kSecAttrAccount to account,
-    )
+    /**
+     * The query that finds this one item, with [extra] entries added. Built with [KeychainQuery]:
+     * a Kotlin `Map` handed to `CFBridgingRetain` made every call answer `errSecParam` (-50), so the
+     * pod state was never read or written on any iPhone (seen in the logs of 2026-12-02).
+     */
+    private inline fun <T> withItemQuery(extra: KeychainQuery.() -> Unit = {}, block: (KeychainQuery) -> T): T {
+        val query = KeychainQuery()
+        try {
+            query.put(kSecClass, kSecClassGenericPassword)
+            query.putBridged(kSecAttrService, service)
+            query.putBridged(kSecAttrAccount, account)
+            query.extra()
+            return block(query)
+        } finally {
+            query.close()
+        }
+    }
 
     /** The status of the read and the bytes (null unless the status is `errSecSuccess`). */
     private fun keychainLoad(): Pair<Int, ByteArray?> = memScoped {
-        val query = itemQuery() + (kSecReturnData to true)
         val result = alloc<CFTypeRefVar>()
-        val status = SecItemCopyMatching(query.toCFDictionary(), result.ptr)
+        val status = withItemQuery({ put(kSecReturnData, kCFBooleanTrue) }) { query ->
+            SecItemCopyMatching(query.dictionary(), result.ptr)
+        }
         if (status != errSecSuccess) return@memScoped status to null
         status to (CFBridgingRelease(result.value) as? NSData)?.toByteArray()
     }
@@ -110,21 +123,23 @@ class DashKeychainStateStore(
     /** Writes [bytes] to the Keychain item. False when the Keychain refused it (logged). */
     private fun keychainStore(bytes: ByteArray): Boolean {
         val data = bytes.toNSData()
-        val update = mapOf<Any?, Any?>(
-            kSecValueData to data,
-            kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        )
-        val updated = SecItemUpdate(itemQuery().toCFDictionary(), update.toCFDictionary())
+        val update = KeychainQuery()
+        val updated = try {
+            update.putBridged(kSecValueData, data)
+            update.put(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+            withItemQuery { query -> SecItemUpdate(query.dictionary(), update.dictionary()) }
+        } finally {
+            update.close()
+        }
         if (updated == errSecSuccess) return true
         if (updated != errSecItemNotFound) {
             aapsLogger?.error(LTag.PUMP, "Dash: the pod state was not saved in the Keychain (update status $updated)")
             return false
         }
-        val attributes = itemQuery() + mapOf<Any?, Any?>(
-            kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData to data,
-        )
-        val added = SecItemAdd(attributes.toCFDictionary(), null)
+        val added = withItemQuery({
+            put(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+            putBridged(kSecValueData, data)
+        }) { attributes -> SecItemAdd(attributes.dictionary(), null) }
         if (added != errSecSuccess) {
             aapsLogger?.error(LTag.PUMP, "Dash: the pod state was not saved in the Keychain (add status $added)")
             return false
@@ -133,10 +148,7 @@ class DashKeychainStateStore(
     }
 
     private fun keychainDelete(): Boolean =
-        SecItemDelete(itemQuery().toCFDictionary()) == errSecSuccess
-
-    private fun Map<Any?, Any?>.toCFDictionary(): CFDictionaryRef? =
-        CFBridgingRetain(this as Map<Any?, *>) as? CFDictionaryRef
+        withItemQuery { query -> SecItemDelete(query.dictionary()) == errSecSuccess }
 
     private fun ByteArray.toNSData(): NSData =
         NSData.create(base64EncodedString = Base64.encode(this), options = 0u) ?: NSData()

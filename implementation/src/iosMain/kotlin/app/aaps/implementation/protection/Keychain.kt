@@ -1,24 +1,15 @@
 package app.aaps.implementation.protection
 
+import app.aaps.core.interfaces.ios.KeychainQuery
 import kotlinx.cinterop.BetaInteropApi
-import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
-import platform.CoreFoundation.CFDictionaryAddValue
-import platform.CoreFoundation.CFDictionaryCreateMutable
-import platform.CoreFoundation.CFDictionaryRef
-import platform.CoreFoundation.CFMutableDictionaryRef
-import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFTypeRefVar
-import platform.CoreFoundation.kCFAllocatorDefault
 import platform.CoreFoundation.kCFBooleanTrue
-import platform.CoreFoundation.kCFTypeDictionaryKeyCallBacks
-import platform.CoreFoundation.kCFTypeDictionaryValueCallBacks
 import platform.Foundation.CFBridgingRelease
-import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
 import platform.Foundation.base64EncodedStringWithOptions
 import platform.Foundation.create
@@ -85,10 +76,7 @@ class KeychainUnavailableException(val status: Int) : Exception("The Keychain di
  * stored export password - see issue 5185. Measured on the simulator: the Kotlin-map form gives
  * -50 while the same query as a `CFDictionary` passes parameter validation.
  *
- * So the dictionary is assembled with [CFDictionaryCreateMutable], the CF constants are passed
- * through untouched (including `kCFBooleanTrue` rather than Kotlin `true`), and only the Kotlin
- * values - the service and account strings, the key bytes - are bridged, then released once the
- * dictionary has retained them.
+ * So every query is built with [KeychainQuery], which the Omnipod Dash store uses too.
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, ExperimentalEncodingApi::class)
 class AppleKeychain(private val service: String = "app.aaps.secureencrypt") : Keychain {
@@ -101,7 +89,7 @@ class AppleKeychain(private val service: String = "app.aaps.secureencrypt") : Ke
         }
 
     override fun loadStrict(alias: String): ByteArray? = memScoped {
-        val query = SecQuery()
+        val query = KeychainQuery()
         try {
             query.put(kSecClass, kSecClassGenericPassword)
             query.putBridged(kSecAttrService, service)
@@ -129,7 +117,7 @@ class AppleKeychain(private val service: String = "app.aaps.secureencrypt") : Ke
     override fun store(alias: String, key: ByteArray) {
         // Delete first: SecItemAdd fails with errSecDuplicateItem rather than replacing.
         delete(alias)
-        val attributes = SecQuery()
+        val attributes = KeychainQuery()
         val status = try {
             attributes.put(kSecClass, kSecClassGenericPassword)
             attributes.putBridged(kSecAttrService, service)
@@ -144,7 +132,7 @@ class AppleKeychain(private val service: String = "app.aaps.secureencrypt") : Ke
     }
 
     override fun delete(alias: String): Boolean {
-        val query = SecQuery()
+        val query = KeychainQuery()
         return try {
             query.put(kSecClass, kSecClassGenericPassword)
             query.putBridged(kSecAttrService, service)
@@ -152,38 +140,6 @@ class AppleKeychain(private val service: String = "app.aaps.secureencrypt") : Ke
             SecItemDelete(query.dictionary()) == errSecSuccess
         } finally {
             query.close()
-        }
-    }
-
-    /**
-     * A `CFDictionary` under construction, and the bridged values it owns.
-     *
-     * [putBridged] hands a Kotlin value to Core Foundation with a +1 retain; the dictionary retains
-     * it too, so [close] gives that first reference back. Without it every call would leak a string.
-     */
-    internal class SecQuery {
-
-        private val dict: CFMutableDictionaryRef? = CFDictionaryCreateMutable(
-            kCFAllocatorDefault, 0, kCFTypeDictionaryKeyCallBacks.ptr, kCFTypeDictionaryValueCallBacks.ptr
-        )
-        private val bridged = mutableListOf<COpaquePointer?>()
-
-        /** For values that are already Core Foundation objects - the `kSec*` constants, `kCFBooleanTrue`. */
-        fun put(key: COpaquePointer?, value: COpaquePointer?) = CFDictionaryAddValue(dict, key, value)
-
-        /** For Kotlin values - strings, `NSData` - which have to cross into Core Foundation first. */
-        fun putBridged(key: COpaquePointer?, value: Any) {
-            val retained = CFBridgingRetain(value)
-            bridged += retained
-            CFDictionaryAddValue(dict, key, retained)
-        }
-
-        fun dictionary(): CFDictionaryRef? = dict
-
-        fun close() {
-            bridged.forEach { CFRelease(it) }
-            bridged.clear()
-            CFRelease(dict)
         }
     }
 

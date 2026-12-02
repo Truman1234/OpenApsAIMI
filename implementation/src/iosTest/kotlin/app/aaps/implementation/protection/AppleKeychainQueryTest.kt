@@ -1,5 +1,6 @@
 package app.aaps.implementation.protection
 
+import app.aaps.core.interfaces.ios.KeychainQuery
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
@@ -31,7 +32,7 @@ import kotlin.test.assertTrue
  * then generated a fresh key per call, pairing could never complete, and nothing noticed for five
  * weeks.
  *
- * The assertion is on [AppleKeychain.SecQuery], the builder the production methods use, rather than
+ * The assertion is on [KeychainQuery], the builder the production methods use, rather than
  * on `store` throwing. Checking the exception instead would prove nothing: the version with the bug
  * ignored the `SecItemAdd` status, so it failed **silently** and a test watching for a thrown
  * message passed against it. That was tried first and it did pass, which is how this ended up here.
@@ -41,7 +42,7 @@ class AppleKeychainQueryTest {
 
     @Test
     fun `the query builder produces something SecItem will parse`() = memScoped {
-        val query = AppleKeychain.SecQuery()
+        val query = KeychainQuery()
         try {
             query.put(kSecClass, kSecClassGenericPassword)
             query.putBridged(kSecAttrService, "app.aaps.secureencrypt.test")
