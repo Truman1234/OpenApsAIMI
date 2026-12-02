@@ -132,13 +132,23 @@ internal class IosStepEvidence {
  * lifecycle too (`AIMIStepsManagerMTR.start`). It is checked on every minute of the loop but runs
  * only every 4 hours, on the wall clock, so a phone that was suspended catches up on the next
  * minute after it wakes.
+ *
+ * ### The AAPS app on the Apple Watch
+ *
+ * The watch app sends heart rate and steps every 5 minutes (`WatchHealth.swift`), and
+ * `DataHandlerMobile` writes them into the AAPS tables, as for a Wear OS watch. While it does, the
+ * watch comes first:
+ * - steps: the cache is filled from the watch rows ([watchStepBuckets]) and HealthKit is not read;
+ * - heart rate: [IosHeartRateSync] does not read HealthKit.
+ * When the watch sends nothing for [IosHeartRateSync.WATCH_FRESH_MS], both go back to HealthKit on
+ * the next minute.
  */
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
 class IosStepsLifecycle @Inject constructor(
     private val aapsLogger: AAPSLogger,
     repository: IosHealthKitPhysioRepository,
-    persistenceLayer: PersistenceLayer,
+    private val persistenceLayer: PersistenceLayer,
     preferences: Preferences,
 ) : AimiStepsLifecycle {
 
@@ -152,7 +162,14 @@ class IosStepsLifecycle @Inject constructor(
         lastSyncMs = { preferences.get(LongNonKey.AimiHealthConnectLastSync) },
         storeLastSyncMs = { preferences.put(LongNonKey.AimiHealthConnectLastSync, it) },
         log = { isWarning, text -> log(isWarning, text) },
+        watchDelivers = { nowMs ->
+            persistenceLayer.getHeartRatesFromTime(nowMs - IosHeartRateSync.WATCH_FRESH_MS)
+                .any { it.device == UnifiedActivityProviderMTR.APPLE_WATCH_DEVICE }
+        },
     )
+
+    @Volatile
+    private var stepsFromWatch = false
 
     private val scope = CoroutineScope(SupervisorJob() + aapsIoDispatcher)
     private var loop: Job? = null
@@ -182,11 +199,30 @@ class IosStepsLifecycle @Inject constructor(
     private suspend fun refreshOnce() {
         if (!refreshing.compareAndSet(0, 1)) return
         try {
-            refreshStepCache(source, StepService.cache, evidence, aimiWallClockMs(), ::log)
+            val nowMs = aimiWallClockMs()
+            val watchBuckets = readWatchStepBuckets(nowMs)
+            if ((watchBuckets != null) != stepsFromWatch) {
+                stepsFromWatch = watchBuckets != null
+                log(false, if (stepsFromWatch) "steps from the Apple Watch app, HealthKit not read" else "no steps from the Apple Watch app, HealthKit read again")
+            }
+            if (watchBuckets != null) {
+                StepService.cache.update(watchBuckets, nowMs)
+            } else {
+                refreshStepCache(source, StepService.cache, evidence, nowMs, ::log)
+            }
         } finally {
             refreshing.value = 0
         }
     }
+
+    /** `null` when the watch does not deliver, or the read failed: then HealthKit is read. */
+    private suspend fun readWatchStepBuckets(nowMs: Long): Map<Long, Int>? =
+        try {
+            watchStepBuckets(persistenceLayer.getStepsCountFromTime(IosStepBuckets.windowStartMs(nowMs)), nowMs)
+        } catch (e: Exception) {
+            aapsLogger.error(LTag.APS, "[$TAG] reading the Apple Watch steps failed", e)
+            null
+        }
 
     /** Never throws: a heart rate problem must not stop the step refresh loop. */
     private suspend fun syncHeartRate() {

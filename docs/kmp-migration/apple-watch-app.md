@@ -325,6 +325,26 @@ New way, the same as Wear OS:
 - **Phone, steps:** `StepService.ios` reads its own Health cache today, not the AAPS table. It must
   take the 5 minute values from the watch first, and use Health only when the watch sent nothing in
   the last 15 minutes.
+- **Built (2026-12-02), not yet tested on a watch:**
+    - Watch: `WatchHealth.swift`. Uses the bucket grid of `IosStepBuckets`. Per finished bucket one
+      heart rate row (mean of the samples, none without samples) and six step rows, sent as a list
+      under `health` with `transferUserInfo`. Steps only while the watch was worn: a heart rate
+      sample in the 30 minutes up to the bucket's end. Missed buckets are sent later, at most 3 hours
+      back; the first run sends the last 3. Runs when the app comes to the front, on a background
+      refresh (asked for every 5 minutes) and on a new heart rate sample (HealthKit background
+      delivery). Entitlements: `AapsWatch/AapsWatch.entitlements` (`AAPS_WATCH_ENTITLEMENTS`), with
+      HealthKit and background delivery; a Personal Team uses `AapsWatchPersonal.entitlements`.
+    - Phone, Swift: `SwiftAppleWatchCompanion` keeps health data that comes before Kotlin is ready,
+      without the 30 s limit of the commands (at most 500 rows).
+    - Phone, Kotlin: `AppleWatchCallback.healthReceived` → `AppleWatchLink.healthFromWatch`, which lets
+      only `ActionHeartRate` and `ActionStepsRate` through, never a command. The rows carry the device
+      `Apple Watch` (`UnifiedActivityProviderMTR.APPLE_WATCH_DEVICE`), so AIMI treats them like Wear
+      OS rows, which it already prefers to HealthKit rows.
+    - Steps: `watchStepBuckets` builds the `StepService` buckets from the 5 minute rows (one lost
+      package leaves no hole, because the 10 and 15 minute values give the buckets before).
+      `IosStepsLifecycle` uses them while the newest row is at most 15 minutes old, else HealthKit.
+    - Heart rate: `IosHeartRateSync` does not read HealthKit while the watch sent heart rate in the
+      last 15 minutes.
 - **Not known yet:** whether watchOS wakes the app in the background every 5 minutes, and how often the
   watch measures the heart rate outside a workout. Only a test on a real watch shows it (the simulator
   has no real heart rate). The plan does not start a workout session to force it: that costs battery

@@ -23,6 +23,7 @@ class IosHeartRateSyncTest {
     private val asked = mutableListOf<Pair<Long, Long>>()
     private val written = mutableListOf<HR>()
     private var failWrite = false
+    private var watchDelivers = false
 
     private val source = object : IosHeartRateSource {
         override suspend fun fetchNewestHeartRate(sinceMs: Long, nowMs: Long): IosHeartRateReading? {
@@ -41,6 +42,7 @@ class IosHeartRateSyncTest {
         lastSyncMs = { storedLastSync },
         storeLastSyncMs = { storedLastSync = it },
         log = { _, _ -> },
+        watchDelivers = { watchDelivers },
     )
 
     @Test
@@ -128,5 +130,20 @@ class IosHeartRateSyncTest {
     fun `a clock moved back makes the run due`() {
         storedLastSync = now + 60 * 60_000L
         assertTrue(sync.isDue(now))
+    }
+
+    @Test
+    fun `no HealthKit read while the Apple Watch app delivers, and at once after it stops`() = runBlocking {
+        reading = IosHeartRateReading(now - 1_000L, 66.0)
+        watchDelivers = true
+        assertNull(sync.runIfDue(now))
+        assertTrue(asked.isEmpty())
+        // The run time is not stored, so the next minute after the watch stops runs a read
+        assertEquals(0L, storedLastSync)
+
+        watchDelivers = false
+        now += 60_000L
+        assertNotNull(sync.runIfDue(now))
+        assertEquals(1, asked.size)
     }
 }

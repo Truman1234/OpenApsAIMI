@@ -45,6 +45,12 @@ interface AppleWatchCallback {
     fun messageReceived(json: String)
 
     /**
+     * One `EventData` as JSON from the watch's health queue (`transferUserInfo`): heart rate or steps
+     * only. It may be old. Anything that is not heart rate or steps is dropped on the Kotlin side.
+     */
+    fun healthReceived(json: String)
+
+    /**
      * The session is active, or the watch was paired, unpaired, or the watch app was installed or
      * removed.
      */

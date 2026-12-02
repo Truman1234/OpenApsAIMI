@@ -56,6 +56,25 @@ internal class AppleWatchLink(
         toPhone(event)
     }
 
+    /**
+     * Heart rate and steps from the watch. They come through a queue (`transferUserInfo`), so they can
+     * arrive minutes or hours after the watch sent them. That is fine for health data, which carries
+     * its own time stamps, but never for a command: anything else that arrives this way is dropped.
+     */
+    fun healthFromWatch(json: String) {
+        if (!isEnabled()) {
+            log("Apple Watch health data ignored, the plugin is off")
+            return
+        }
+        val event = EventData.deserialize(json)
+        if (event !is EventData.ActionHeartRate && event !is EventData.ActionStepsRate) {
+            log("Apple Watch health data dropped: ${event::class.simpleName} is not heart rate or steps")
+            return
+        }
+        event.sourceNodeId = SOURCE_NODE_ID
+        toPhone(event)
+    }
+
     companion object {
 
         /** Shown as the sender in the log lines of `DataHandlerMobile`. WatchConnectivity has no node id. */

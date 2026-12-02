@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The watch app (AapsWatch). Selected with AAPS_WATCH_ENTITLEMENTS in Signing.xcconfig.
+
+	     HealthKit: the watch reads its own heart rate and steps and sends them to AAPS on the
+	     iPhone every 5 minutes (WatchHealth.swift). NSHealthShareUsageDescription is set in the
+	     target's build settings; without it watchOS ends the app instead of asking.
+
+	     background-delivery: wakes the app when the watch writes a new heart rate sample, so the
+	     data also goes out while the app is not in front. Automatic signing adds HealthKit to the
+	     App ID of the watch app. -->
+	<key>com.apple.developer.healthkit</key>
+	<true/>
+	<key>com.apple.developer.healthkit.access</key>
+	<array/>
+	<key>com.apple.developer.healthkit.background-delivery</key>
+	<true/>
+	<!-- The App Group for the complication state, as before (LiveActivity.entitlements). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(AAPS_APP_GROUP_ID)</string>
+	</array>
+</dict>
+</plist>

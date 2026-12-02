@@ -24,6 +24,12 @@ import AapsShared
 ///
 /// In: the watch sends one `EventData` as JSON in a message, under the key `event`.
 ///
+/// In, health: heart rate and steps come every 5 minutes through `transferUserInfo`, as a list of
+/// `EventData` JSON under the key `health` (`WatchHealth` on the watch). iOS queues these, so they can
+/// arrive late, also after the app was started in the background. They are not commands, so they are
+/// kept until Kotlin is ready, without the age limit of the messages. Kotlin accepts only heart rate and
+/// steps on this way (`AppleWatchLink.healthFromWatch`).
+///
 /// The session is activated in `init`, not in `start`. iOS may start the app in the background to
 /// deliver a message from the watch, and the session has to be ready by then. A message that arrives
 /// before Kotlin has called `start` is kept for at most `pendingMaxAge` seconds and handed over on
@@ -41,10 +47,16 @@ final class SwiftAppleWatchCompanion: NSObject, AppleWatchCompanion, WCSessionDe
     private static let pendingMaxAge: TimeInterval = 30
     private static let pendingMaxCount = 10
 
+    /// The key of the health list, on both sides (`WatchHealth.healthKey`).
+    static let healthKey = "health"
+    /// 3 hours of packages of 7 rows, with room to spare. The oldest go first.
+    private static let pendingHealthMaxCount = 500
+
     private let lock = NSLock()
     private var callback: AppleWatchCallback?
     private var state: [String: Any] = [:]
     private var pending: [(received: Date, json: String)] = []
+    private var pendingHealth: [String] = []
     private var lastComplication: ComplicationBudget.Sent?
 
     private var session: WCSession? { WCSession.isSupported() ? WCSession.default : nil }
@@ -68,9 +80,12 @@ final class SwiftAppleWatchCompanion: NSObject, AppleWatchCompanion, WCSessionDe
         let waiting = pending.filter { now.timeIntervalSince($0.received) <= Self.pendingMaxAge }.map(\.json)
         let dropped = pending.count - waiting.count
         pending.removeAll()
+        let health = pendingHealth
+        pendingHealth.removeAll()
         lock.unlock()
         if dropped > 0 { Self.log.info("Dropped \(dropped) old watch messages") }
         waiting.forEach { callback.messageReceived(json: $0) }
+        health.forEach { callback.healthReceived(json: $0) }
         reportWatchState()
     }
 
@@ -158,6 +173,24 @@ final class SwiftAppleWatchCompanion: NSObject, AppleWatchCompanion, WCSessionDe
         receive(message)
         // The answer comes later as its own message, like on Wear OS. The reply only ends the call.
         replyHandler([:])
+    }
+
+    /// Heart rate and steps from the watch (`WatchHealth`), queued by iOS.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let list = userInfo[Self.healthKey] as? [String] else {
+            Self.log.error("Watch user info without \(Self.healthKey, privacy: .public)")
+            return
+        }
+        lock.lock()
+        let current = callback
+        if current == nil {
+            pendingHealth.append(contentsOf: list)
+            if pendingHealth.count > Self.pendingHealthMaxCount {
+                pendingHealth.removeFirst(pendingHealth.count - Self.pendingHealthMaxCount)
+            }
+        }
+        lock.unlock()
+        list.forEach { current?.healthReceived(json: $0) }
     }
 
     // MARK: Private

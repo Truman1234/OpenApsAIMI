@@ -104,6 +104,8 @@ class AppleWatchPlugin(
 
         override fun messageReceived(json: String) = link.fromWatch(json)
 
+        override fun healthReceived(json: String) = link.healthFromWatch(json)
+
         override fun watchStateChanged(paired: Boolean, appInstalled: Boolean) {
             aapsLogger.info(LTag.WEAR, "Apple Watch paired=$paired appInstalled=$appInstalled")
             // A newly installed or paired watch has nothing yet. The same request the Wear OS service

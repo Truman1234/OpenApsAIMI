@@ -51,6 +51,7 @@
 		B10000030000000000000004 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000004 /* MainView.swift */; };
 		B10000030000000000000005 /* ActionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000005 /* ActionsView.swift */; };
 		B10000030000000000000006 /* ConfirmView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000006 /* ConfirmView.swift */; };
+		B10000030000000000000008 /* WatchHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000007 /* WatchHealth.swift */; };
 		B10000030000000000000011 /* AapsWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = B10000010000000000000011 /* AapsWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B10000030000000000000012 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000012 /* Assets.xcassets */; };
 		B10000030000000000000007 /* AapsActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000040000000000000002 /* AapsActivityAttributes.swift */; };
@@ -171,6 +172,9 @@
 		B10000010000000000000004 /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
 		B10000010000000000000005 /* ActionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionsView.swift; sourceTree = "<group>"; };
 		B10000010000000000000006 /* ConfirmView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmView.swift; sourceTree = "<group>"; };
+		B10000010000000000000007 /* WatchHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHealth.swift; sourceTree = "<group>"; };
+		B10000010000000000000013 /* AapsWatch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AapsWatch.entitlements; sourceTree = "<group>"; };
+		B10000010000000000000014 /* AapsWatchPersonal.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AapsWatchPersonal.entitlements; sourceTree = "<group>"; };
 		B10000010000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B10000010000000000000011 /* AapsWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AapsWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000010000000000000012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -310,7 +314,10 @@
 				B10000010000000000000004 /* MainView.swift */,
 				B10000010000000000000005 /* ActionsView.swift */,
 				B10000010000000000000006 /* ConfirmView.swift */,
+				B10000010000000000000007 /* WatchHealth.swift */,
 				B10000010000000000000010 /* Info.plist */,
+				B10000010000000000000013 /* AapsWatch.entitlements */,
+				B10000010000000000000014 /* AapsWatchPersonal.entitlements */,
 				B10000010000000000000012 /* Assets.xcassets */,
 			);
 			path = AapsWatch;
@@ -672,6 +679,7 @@
 				B10000030000000000000004 /* MainView.swift in Sources */,
 				B10000030000000000000005 /* ActionsView.swift in Sources */,
 				B10000030000000000000006 /* ConfirmView.swift in Sources */,
+				B10000030000000000000008 /* WatchHealth.swift in Sources */,
 				B10000030000000000000007 /* AapsActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1144,7 +1152,7 @@
 			baseConfigurationReference = AA1000300000000000000 /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = "$(AAPS_WIDGET_ENTITLEMENTS)";
+				CODE_SIGN_ENTITLEMENTS = "$(AAPS_WATCH_ENTITLEMENTS)";
 				"CODE_SIGN_IDENTITY[sdk=watchos*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "$(AAPS_BUILD_NUMBER:default=1)";
@@ -1152,6 +1160,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AapsWatch/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = AAPS;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "AAPS reads your heart rate and steps on the watch and sends them to AAPS on the iPhone every 5 minutes. AAPS uses them to tell when you are active. It only reads from Health. It never writes to it.";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(AAPS_BUNDLE_ID)";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1175,7 +1184,7 @@
 			baseConfigurationReference = AA1000300000000000000 /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = "$(AAPS_WIDGET_ENTITLEMENTS)";
+				CODE_SIGN_ENTITLEMENTS = "$(AAPS_WATCH_ENTITLEMENTS)";
 				"CODE_SIGN_IDENTITY[sdk=watchos*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "$(AAPS_BUILD_NUMBER:default=1)";
@@ -1183,6 +1192,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AapsWatch/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = AAPS;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "AAPS reads your heart rate and steps on the watch and sends them to AAPS on the iPhone every 5 minutes. AAPS uses them to tell when you are active. It only reads from Health. It never writes to it.";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(AAPS_BUNDLE_ID)";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
