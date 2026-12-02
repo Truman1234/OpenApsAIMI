@@ -1,6 +1,7 @@
 # Apple Watch app (plan)
 
-Status: **plan agreed, nothing built yet.** Written on 2026-11-25. Read together with
+Status: **phases 1 to 4 built, on the watch branch; phase 6 planned (2026-12-02), not built.**
+Written on 2026-11-25. "What already exists" below describes the state before phase 1. Read together with
 `apple-watch-complications.md` (watch face complications, which come later and reuse the data path
 from this plan) and `widget-live-activity.md`.
 
@@ -290,9 +291,98 @@ MIT code may be used in this AGPL project.
       (`BooleanKey.OverviewShowAimiModeLine`, `OverviewShowTempTargetLine`, both on by default).
       The switches are for the phone only. The watch always shows the mode and the temp target.
 5. **Complications** (separate, `apple-watch-complications.md`).
+6. **Next steps** (planned on 2026-12-02, see the section "Phase 6" below).
 
 Phases 1 and 2 also help Wear OS (DKA state on Android watches) and can be tested on both machines.
 Phases 3 and 4 need the Mac, and phase 4 also needs a watch or the watch simulator.
+
+## Phase 6: next steps (plan)
+
+Agreed by the owner on 2026-12-02. Nothing of this is built. The order is the order of the list.
+Most messages exist in `EventData` already, because the Wear OS app uses them.
+
+### 6.1 Heart rate and steps from the watch, every 5 minutes
+
+Today the iPhone reads both from Apple Health (`IosHeartRateSync`, `IosStepsLifecycle`,
+`StepService.ios`). Limits of that way:
+
+- heart rate: one read every 4 hours, like Android with Health Connect, so the 5 and 10 minute
+  averages of AIMI are mostly empty;
+- steps: read every minute, but the watch gives them to the phone's Health only in bursts;
+- Health data is locked while the iPhone is locked, which is most of the night.
+
+New way, the same as Wear OS:
+
+- **Watch:** reads its own Health store (`HKObserverQuery` with background delivery, HealthKit
+  permission on the watch). Every 5 minutes it sends one package: the heart rate samples since the
+  last package as `ActionHeartRate` (one per sample, `device` = "Apple Watch"), and the steps as one
+  `ActionStepsRate` (5, 10, 15, 30, 60, 180 min sums). Sent with `transferUserInfo`, not as a live
+  message, so a package is not lost while the iPhone is not reachable. Old packages are sent late,
+  with their own time stamps.
+- **Phone, heart rate:** `DataHandlerMobile.handleHeartRateBatch` writes them already. New rule: while
+  the watch delivered heart rate in the last 15 minutes, the 4 hour Health read writes nothing, so
+  there are no two rows for the same minute.
+- **Phone, steps:** `StepService.ios` reads its own Health cache today, not the AAPS table. It must
+  take the 5 minute values from the watch first, and use Health only when the watch sent nothing in
+  the last 15 minutes.
+- **Not known yet:** whether watchOS wakes the app in the background every 5 minutes, and how often the
+  watch measures the heart rate outside a workout. Only a test on a real watch shows it (the simulator
+  has no real heart rate). The plan does not start a workout session to force it: that costs battery
+  all day.
+
+### 6.2 Alarms on the watch
+
+The watch app ignores `CgmAlarm`, `CgmAlarmCancel`, `AlarmRinging` and `AlarmStopped` today. iOS
+forwards a phone notification to the watch only while the iPhone is locked, which is not enough when
+you sit at the phone.
+
+- Show them on the watch with a tap on the wrist (`WKInterfaceDevice.play`), stronger when urgent, as
+  a local notification when the app is not in front.
+- Buttons: Acknowledge (`CgmAlarmAcknowledge`), Silence (`SnoozeAlert`) and Mute 5 min (`MuteAlert`,
+  only when `canMute`).
+- Covered: low, high, urgent low, old values, loop not running, and DKA `CRITICAL`. The phone decides
+  what rings. The watch only shows it.
+- Check first which of these the iOS phone already sends (`AppleWatchLink` routing).
+
+### 6.3 Carbs without bolus, and eCarbs
+
+Today the watch can enter food only with the wizard, which always computes a bolus. A hypo needs
+carbs only. New action "Carbs": wheel for grams, time shift and duration (0 = all now). It sends the
+existing `ActionECarbsPreCheck`; the phone confirms with its normal text, then `ActionECarbsConfirmed`.
+
+### 6.4 Enter a ketone value
+
+The DKA guard warns "without recent ketone measurement" and counts a value for 4 hours. Today the value
+is typed into the AIMI setting `aimi_dka_ketone_entry` (`AimiDkaStringKey.KetoneEntry`), which
+`AimiDkaCoordinator.takeOverKetoneEntry` takes at the next loop run.
+
+- New messages `ActionKetonePreCheck(value)` and `ActionKetoneConfirmed`, added at the end of
+  `EventData`.
+- The value is in the unit the user chose (`aimi_dka_ketone_unit`); the phone will send the unit with
+  the status, so the wheel shows the right unit.
+- The phone confirms ("Ketones 0.8 mmol/L"), then writes the same entry field. `plugins:sync` must not
+  depend on `plugins:aps`, so the write goes through a small interface in `core:interfaces`, or
+  through the preference key. Decide this when it is built.
+- The phone refuses values outside the range the settings field allows.
+
+### 6.5 Smaller items (messages exist)
+
+- QuickWizard buttons (`ActionQuickWizardPreCheck`).
+- Profile switch with percentage (`ActionProfileSwitchPreCheck`).
+- Scenes and user actions (`ActionScenePreCheck`, `ActionUserActionPreCheck`).
+- TDD and loop details (`ActionTddStatus`, `ActionLoopStatusDetailed`).
+- Bolus and carb marks in the chart from `TreatmentData`; maybe the prediction.
+
+### 6.6 Apple side
+
+- More complications (IOB/COB, a small chart). The existing ones are not tested on a real watch yet.
+- German texts for the watch's own strings (`String(localized:)`).
+- Siri and Shortcuts only to show values and to enter carbs. No bolus by Siri.
+
+### Still not planned
+
+- **Manual temp basal from the watch.** Same reasons as above: the loop overwrites it, and 0 % from
+  the watch would be a silent insulin stop.
 
 ## Decisions
 
@@ -304,6 +394,11 @@ Made by the owner on 2026-11-25:
   app with its own bundle id). AAPS2 can get one later the same way.
 - **The phone decides at DKA `CRITICAL`.** The watch does not block or allow anything by itself. It
   shows the confirmation or the refusal the phone sends.
+
+Made by the owner on 2026-12-02:
+
+- **Phase 6 as listed.** Heart rate and steps every 5 minutes from the watch, the phone's Health read
+  only as a fallback.
 
 ## Open questions
 
