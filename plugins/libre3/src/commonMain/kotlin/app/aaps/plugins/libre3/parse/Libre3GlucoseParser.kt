@@ -105,6 +105,18 @@ data class Libre3GlucoseReading(
      * would be invisible without it, and the upstream project logs the same byte for that reason.
      */
     val trendAndStatusByte: Int,
+    /**
+     * The life counter of the 5 minute value that travels in the same message, about 17 to 19
+     * minutes behind [lifeCount]. 0 when the sensor sent none yet.
+     */
+    val historicalLifeCount: Int = 0,
+    /** The 5 minute value, mapped into the shown range, or null when the sensor sent nothing usable. */
+    val historicalMgdl: Int? = null,
+    /**
+     * True when the sensor marked the 5 minute value as good: no data quality mark (bit 15 of its
+     * packed word) and its range state (bits 13 and 14) says "in range".
+     */
+    val historicalQualityGood: Boolean = false,
 ) {
 
     /**
@@ -132,6 +144,45 @@ data class Libre3GlucoseReading(
      * allowed to dose on, so it is deliberately strict and has its own tests.
      */
     fun isUsable(clock: Libre3WarmupClock?): Boolean = qualityIssues(clock).none { it.blocksUse }
+}
+
+/**
+ * The 5 minute value that every real time reading carries, as a sample, or null when it may not
+ * be used.
+ *
+ * This is how a gap after a lost link is filled without writing anything to the sensor: each new
+ * message brings one value from about 18 minutes before, so a gap closes about 20 minutes after the
+ * link is back, in 5 minute steps. LibreLoop does the same ("embedded historical").
+ *
+ * The checks are stricter than for the live value, not looser: the value must be marked good by the
+ * sensor, and the sensor life at that older time must be past warm-up and before the end. It carries
+ * no trend, because the sensor sends none for it.
+ *
+ * @param activatedAtMs when the sensor was started, in phone time. Zero means not known: no sample.
+ * @param wearMinutes how long this sensor may run, or null when not known.
+ */
+fun Libre3GlucoseReading.historicalSampleOrNull(
+    activatedAtMs: Long,
+    wearMinutes: Int?,
+    warmupMinutes: Int = Libre3WarmupClock.DEFAULT_WARMUP_MINUTES,
+): Libre3GlucoseSample? {
+    if (activatedAtMs <= 0L) return null
+    if (historicalLifeCount <= 0 || historicalLifeCount >= lifeCount) return null
+    if (!historicalQualityGood) return null
+    val mgdl = historicalMgdl ?: return null
+    val clock = Libre3WarmupClock(
+        lifeCountMinutes = historicalLifeCount,
+        warmupMinutes = warmupMinutes,
+        wearMinutes = wearMinutes,
+    )
+    if (clock.isWarmingUp || clock.isExpired) return null
+    return Libre3GlucoseSample(
+        mgdl = mgdl.toDouble(),
+        timestampMs = Libre3WarmupClock.sampleTimeMs(activatedAtMs, historicalLifeCount),
+        lifeCount = historicalLifeCount,
+        trendArrowRaw = null,
+        rateOfChangeMgdlPerMin = null,
+    )
 }
 
 /** Raised when a block of bytes is not a reading. */
@@ -190,8 +241,14 @@ fun Libre3GlucoseReading.toSampleOrNull(
  *   bit 15 means the number cannot be shown
  * - 4, two bytes with a sign: hundredths of mg/dL per minute. The lowest possible value means
  *   "not known"
+ * - 10, two bytes: life counter of the 5 minute value in the same message
+ * - 12, two bytes: packed word of the 5 minute value, same bits as the one at 2
  * - 14: bits 0 to 2 the direction, bit 3 says the reading may be acted on
  * - 15, two bytes: the number in mg/dL before it is cut to the shown range
+ * - 17, two bytes: the 5 minute value in mg/dL before it is cut to the shown range
+ *
+ * Offsets 10, 12 and 17 follow RoundWhiteDiscKit `DataPlane/RealtimeGlucoseReading.swift` at pin
+ * `e66da6c` (MIT), which LibreLoop uses for the same value.
  */
 object Libre3GlucoseParser {
 
@@ -214,6 +271,7 @@ object Libre3GlucoseParser {
         val rateRaw = u16(plaintext, 4).toShort().toInt()
         val trendAndStatus = plaintext[14].toInt() and 0xFF
         val uncapped = u16(plaintext, 15)
+        val historicalPacked = u16(plaintext, 12)
 
         return Libre3GlucoseReading(
             lifeCount = u16(plaintext, 0),
@@ -226,6 +284,10 @@ object Libre3GlucoseParser {
             dataQualityGood = (packed and 0x8000) == 0,
             actionable = (trendAndStatus and 0x08) != 0,
             trendAndStatusByte = trendAndStatus,
+            historicalLifeCount = u16(plaintext, 10),
+            historicalMgdl = displayValue(u16(plaintext, 17)),
+            // Bit 15 is the data quality mark, bits 13 and 14 the range state: 0 means in range.
+            historicalQualityGood = (historicalPacked and 0x8000) == 0 && ((historicalPacked shr 13) and 0x03) == 0,
         )
     }
 

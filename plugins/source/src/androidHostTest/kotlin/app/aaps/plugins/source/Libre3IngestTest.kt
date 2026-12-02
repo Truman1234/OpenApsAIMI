@@ -130,4 +130,54 @@ class Libre3IngestTest {
         assertThat(gv.sourceSensor).isNotEqualTo(SourceSensor.LIBRE_3)
         assertThat(gv.sourceSensor.text).isEqualTo("AAPS-Libre3")
     }
+
+    // -- 5 minute values that fill a gap -----------------------------------------------------------
+
+    private fun at(lifeCount: Int) = startMs + lifeCount * 60_000L
+
+    @Test
+    fun `a 5 minute value fills a gap`() {
+        Libre3Ingest.shouldAccept(sample(lifeCount = 100, timestampMs = at(100)))
+        Libre3Ingest.shouldAccept(sample(lifeCount = 130, timestampMs = at(130)))
+
+        assertThat(Libre3Ingest.shouldAcceptHistorical(sample(lifeCount = 115, timestampMs = at(115)))).isTrue()
+    }
+
+    @Test
+    fun `a 5 minute value never replaces a live reading of the same minute`() {
+        Libre3Ingest.shouldAccept(sample(lifeCount = 100, timestampMs = at(100)))
+        Libre3Ingest.shouldAccept(sample(lifeCount = 130, timestampMs = at(130)))
+
+        assertThat(Libre3Ingest.shouldAcceptHistorical(sample(lifeCount = 100, timestampMs = at(100)))).isFalse()
+    }
+
+    @Test
+    fun `the same 5 minute value in five messages is inserted once`() {
+        Libre3Ingest.shouldAccept(sample(lifeCount = 130, timestampMs = at(130)))
+
+        assertThat(Libre3Ingest.shouldAcceptHistorical(sample(lifeCount = 115, timestampMs = at(115)))).isTrue()
+        assertThat(Libre3Ingest.shouldAcceptHistorical(sample(lifeCount = 115, timestampMs = at(115)))).isFalse()
+    }
+
+    @Test
+    fun `a 5 minute value never becomes the newest reading`() {
+        Libre3Ingest.shouldAccept(sample(lifeCount = 130, timestampMs = at(130)))
+
+        assertThat(Libre3Ingest.shouldAcceptHistorical(sample(lifeCount = 130, timestampMs = at(130) + 40_000L))).isFalse()
+        assertThat(Libre3Ingest.shouldAcceptHistorical(sample(lifeCount = 140, timestampMs = at(140)))).isFalse()
+        Libre3Ingest.shouldAcceptHistorical(sample(lifeCount = 115, timestampMs = at(115)))
+        assertThat(Libre3Ingest.lastAcceptedLifeCount()).isEqualTo(130)
+    }
+
+    @Test
+    fun `no 5 minute value before any live reading`() {
+        assertThat(Libre3Ingest.shouldAcceptHistorical(sample(lifeCount = 115, timestampMs = at(115)))).isFalse()
+    }
+
+    @Test
+    fun `a 5 minute value outside the allowed range is refused`() {
+        Libre3Ingest.shouldAccept(sample(lifeCount = 130, timestampMs = at(130)))
+
+        assertThat(Libre3Ingest.shouldAcceptHistorical(sample(mgdl = 600.0, lifeCount = 115, timestampMs = at(115)))).isFalse()
+    }
 }

@@ -99,6 +99,29 @@ internal object Libre3Ingest {
         }
     }
 
+    /**
+     * @return true when an older 5 minute value from inside a live reading may fill a gap.
+     *
+     * Stricter than [shouldAccept]: the value must be older than the newest accepted reading, so it
+     * can never act as the newest one, and no stored reading may sit within [DEDUP_WINDOW_MS] of its
+     * time, so it can never replace one. The live reading of the same minute always wins. Each
+     * 5 minute value comes in about five messages in a row; its time is remembered here, so it is
+     * inserted once. [lastAcceptedLifeCount] is not moved.
+     */
+    fun shouldAcceptHistorical(sample: Libre3GlucoseSample): Boolean {
+        if (sample.mgdl < MIN_MGDL || sample.mgdl > MAX_MGDL) return false
+        lock.withLock {
+            if (lastAcceptedLifeCount < 0 || sample.lifeCount >= lastAcceptedLifeCount) return false
+            val ts = sample.timestampMs
+            for (previous in recentTimestampsMs) {
+                if (abs(previous - ts) < DEDUP_WINDOW_MS) return false
+            }
+            recentTimestampsMs.addLast(ts)
+            while (recentTimestampsMs.size > RECENT_CAP) recentTimestampsMs.removeFirst()
+            return true
+        }
+    }
+
     fun mapToGv(sample: Libre3GlucoseSample): GV =
         GV(
             timestamp = sample.timestampMs,

@@ -12,6 +12,7 @@ import app.aaps.plugins.libre3.libre3Sleep
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.time.TimeSource
@@ -31,11 +32,14 @@ import kotlin.time.TimeSource
  *
  * A connect therefore goes like this:
  *
- * 1. When an identifier is known, connect it directly. iOS keeps such a request open, also while
- *    the app is in the background, and wakes the app when the sensor comes.
- * 2. When that does not come up in time, or no identifier is known yet, scan for the name and
- *    connect what was found. This only works while the app is in the foreground: a scan without a
- *    service filter finds nothing in the background.
+ * 1. When an identifier is known, connect it directly and scan for the name at the same time. iOS
+ *    keeps the connect request open, also while the app is in the background, and wakes the app
+ *    when the sensor comes. In the foreground the scan is much faster: on a real sensor the direct
+ *    request alone did not come up within 30 seconds, while a scan found the sensor in 1 to 6
+ *    seconds. So whichever answers first wins.
+ * 2. When no identifier is known yet, scan for the name and connect what was found. This only
+ *    works while the app is in the foreground: a scan without a service filter finds nothing in
+ *    the background.
  *
  * ## What CoreBluetooth cannot do, and what this does instead
  *
@@ -124,6 +128,14 @@ internal class Libre3GattClientIos(
     /** One mixed stream for the seven channels of a running session. */
     private val dataPlaneInbox = Channel<Pair<String, ByteArray>>(Channel.UNLIMITED)
 
+    /**
+     * True once CoreBluetooth reported the link of the running attempt as up, even if its channels
+     * are not known yet. A link that comes up just as the time runs out is then given a little
+     * more time instead of being thrown away.
+     */
+    @Volatile
+    private var linkUp = false
+
     /** True after [disconnect]. A client that is connecting or connected is not retired. */
     fun isRetired(): Boolean = retired
 
@@ -140,24 +152,107 @@ internal class Libre3GattClientIos(
         if (!awaitPoweredOn()) return
         val deviceName = Libre3IosPeripheralBook.deviceNameOf(deviceAddress)
         val known = book.peripheralFor(deviceName)
-        if (known != null) {
-            Libre3Log.i("${Libre3LogMarkers.SESSION}: connecting the known peripheral of ${Libre3LogMask.mac(deviceAddress)}")
-            if (tryConnect(known, CONNECT_TIMEOUT_MS)) return
-            if (cancelled) return
-            Libre3Log.w("${Libre3LogMarkers.SESSION}: the known peripheral did not come up, looking for the sensor")
-            resetLink()
+        val next = if (known != null) {
+            Libre3Log.i(
+                "${Libre3LogMarkers.SESSION}: connecting the known peripheral of " +
+                    "${Libre3LogMask.mac(deviceAddress)}, scanning at the same time",
+            )
+            connectKnownWhileScanning(known, deviceName)
+        } else {
+            scanFor(deviceName, SCAN_TIMEOUT_MS)
         }
-        val found = scanFor(deviceName, SCAN_TIMEOUT_MS)
-        if (cancelled) return
-        if (found == null) {
+        if (connected || cancelled) return
+        if (next == null) {
             Libre3Log.w("${Libre3LogMarkers.SCAN}: sensor ${Libre3LogMask.mac(deviceAddress)} was not seen")
             linkDown = true
             return
         }
-        if (found != known) book.remember(deviceName, found)
+        if (next != known) book.remember(deviceName, next)
         libre3Sleep(SCAN_HANDOFF_MS)
         if (cancelled) return
-        tryConnect(found, CONNECT_TIMEOUT_MS)
+        resetLink()
+        tryConnect(next, CONNECT_TIMEOUT_MS)
+    }
+
+    /**
+     * Connects the known peripheral [known] and scans for [deviceName] at the same time.
+     *
+     * - The known link comes up first: done, the link is ready.
+     * - The scan sees the known peripheral: it is on the air, so its open request gets
+     *   [KNOWN_SEEN_WAIT_MS] to finish. If it does not, it is tried again with a fresh request.
+     * - The scan sees another peripheral with the sensor's name: the known request is cancelled
+     *   and the new one is tried. iOS can give the same sensor a new identifier.
+     * - Neither answers in [CONNECT_TIMEOUT_MS]: the scan stops, but the request for the known
+     *   peripheral stays open for up to [KNOWN_REQUEST_OPEN_MS]. In the background iOS wakes the
+     *   app the moment the sensor is back. A request that is cancelled and asked again after every
+     *   30 seconds only leaves gaps, and on a real phone in a pocket the link came up in exactly
+     *   such a moment and was lost. The plugin's own watchdog still asks again after 5 minutes.
+     *
+     * @return the peripheral to connect next, or null when there is none: either the link is
+     *   ready ([connected] is true) or the sensor was not seen.
+     */
+    private fun connectKnownWhileScanning(known: String, deviceName: String): String? {
+        val latch = startConnect(known) ?: return scanFor(deviceName, SCAN_TIMEOUT_MS)
+        val waiter = CompletableDeferred<String>()
+        scanName = deviceName
+        scanWaiter = waiter
+        radio.requestScan(this)
+        Libre3Log.i("${Libre3LogMarkers.SCAN}: looking for the sensor")
+        // Null when the time ran out. Otherwise SCAN_ANSWER plus the identifier the scan saw, or
+        // LINK_ANSWER when the connect request finished first.
+        val first: String? = try {
+            runBlocking {
+                withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
+                    select {
+                        latch.onAwait { LINK_ANSWER }
+                        waiter.onAwait { SCAN_ANSWER + it }
+                    }
+                }
+            }
+        } finally {
+            scanWaiter = null
+            scanName = null
+            radio.releaseScan(this)
+        }
+        if (cancelled) return null
+        return when {
+            first == null                 -> {
+                if (!linkUp) {
+                    Libre3Log.i(
+                        "${Libre3LogMarkers.SESSION}: sensor not seen, keeping the request for the known " +
+                            "peripheral open",
+                    )
+                }
+                awaitReady(latch, if (linkUp) 0L else KNOWN_REQUEST_OPEN_MS)
+                null
+            }
+
+            first == LINK_ANSWER          -> {
+                if (awaitReady(latch, 0L)) return null
+                if (cancelled) return null
+                Libre3Log.w("${Libre3LogMarkers.SESSION}: the known peripheral did not come up, looking for the sensor")
+                scanFor(deviceName, SCAN_TIMEOUT_MS)
+            }
+
+            else                          -> {
+                val seen = first.removePrefix(SCAN_ANSWER)
+                when (seen) {
+                    NOT_FOUND -> null
+
+                    known     -> {
+                        if (awaitReady(latch, KNOWN_SEEN_WAIT_MS)) return null
+                        Libre3Log.w("${Libre3LogMarkers.SESSION}: the known peripheral is on the air but did not connect, asking again")
+                        known
+                    }
+
+                    else      -> {
+                        Libre3Log.i("${Libre3LogMarkers.SESSION}: the sensor came back under a new identifier")
+                        closeLink(retire = false)
+                        seen
+                    }
+                }
+            }
+        }
     }
 
     override fun disconnect() {
@@ -203,28 +298,55 @@ internal class Libre3GattClientIos(
      * @return true when the link is ready. On false the link has already been cancelled.
      */
     private fun tryConnect(peripheralId: String, timeoutMs: Long): Boolean {
+        val latch = startConnect(peripheralId) ?: return false
+        return awaitReady(latch, timeoutMs)
+    }
+
+    /**
+     * Asks CoreBluetooth to connect [peripheralId] and does not wait.
+     *
+     * @return the latch that [awaitReady] waits on, or null when CoreBluetooth does not know the
+     *   peripheral.
+     */
+    private fun startConnect(peripheralId: String): CompletableDeferred<String>? {
         val latch = CompletableDeferred<String>()
         servicesLeft = 0
         ready = latch
         linkId = peripheralId
         linkDown = false
+        linkUp = false
         if (!central.connect(peripheralId)) {
             Libre3Log.w("${Libre3LogMarkers.SESSION}: CoreBluetooth does not know peripheral ***${peripheralId.takeLast(5)}")
             linkId = null
             ready = null
             linkDown = true
-            return false
+            return null
+        }
+        return latch
+    }
+
+    /**
+     * Waits up to [timeoutMs] for the link started by [startConnect] to be ready.
+     *
+     * @return true when the link is ready. On false the link has already been cancelled.
+     */
+    private fun awaitReady(latch: CompletableDeferred<String>, timeoutMs: Long): Boolean {
+        var outcome = runBlocking { withTimeoutOrNull(timeoutMs) { latch.await() } }
+        // A link that is already up when the time runs out only needs its channels. On a real
+        // sensor it came up in the very second the limit was reached and was then thrown away.
+        if (outcome == null && linkUp && !latch.isCompleted && !cancelled) {
+            Libre3Log.i("${Libre3LogMarkers.SESSION}: the link came up late, waiting for its channels")
+            outcome = runBlocking { withTimeoutOrNull(LINK_UP_GRACE_MS) { latch.await() } }
         }
         // The ready answer can land in the same moment as the time limit when iOS wakes the app
         // after a long sleep. A link that is ready is used, not cancelled.
-        val outcome = runBlocking { withTimeoutOrNull(timeoutMs) { latch.await() } }
-            ?: if (latch.isCompleted) runBlocking { latch.await() } else null
+        if (outcome == null && latch.isCompleted) outcome = runBlocking { latch.await() }
         if (outcome == READY_OK && !cancelled) {
             connected = true
             Libre3Log.i("${Libre3LogMarkers.SESSION}: link up, channels known")
             return true
         }
-        Libre3Log.w("${Libre3LogMarkers.SESSION}: connect failed, ${outcome ?: "no answer in ${timeoutMs}ms"}")
+        Libre3Log.w("${Libre3LogMarkers.SESSION}: connect failed, ${outcome ?: "no answer in time"}")
         closeLink(retire = false)
         return false
     }
@@ -459,6 +581,7 @@ internal class Libre3GattClientIos(
     private fun onLink(event: BleCentralEvent.Link) {
         if (event.id != linkId) return
         if (event.connected && event.status == 0) {
+            linkUp = true
             Libre3Log.i("${Libre3LogMarkers.SESSION}: link up, discovering channels")
             central.discoverServices(event.id)
             return
@@ -552,6 +675,28 @@ internal class Libre3GattClientIos(
 
         /** Pause after the scan stops, so the radio can switch to a connect. Same as on Android. */
         const val SCAN_HANDOFF_MS = 400L
+
+        /**
+         * How long the open request for the known peripheral may still take once a scan has seen
+         * that peripheral on the air. After that it is asked again with a fresh request.
+         */
+        const val KNOWN_SEEN_WAIT_MS = 5_000L
+
+        /**
+         * How long the request for the known peripheral stays open when neither it nor the scan
+         * answered in [CONNECT_TIMEOUT_MS]. Below the plugin's 5 minute watchdog, so the normal
+         * retry still gets its turn first.
+         */
+        const val KNOWN_REQUEST_OPEN_MS = 4L * 60_000L
+
+        /** Extra time for a link that is up but whose channels are not known yet. */
+        const val LINK_UP_GRACE_MS = 10_000L
+
+        /** Marks that the connect request finished before the scan saw anything. */
+        private const val LINK_ANSWER = "link"
+
+        /** Put in front of the identifier a scan saw. */
+        private const val SCAN_ANSWER = "scan:"
 
         /**
          * How long one write or one channel change may take. Same as on Android: the upstream

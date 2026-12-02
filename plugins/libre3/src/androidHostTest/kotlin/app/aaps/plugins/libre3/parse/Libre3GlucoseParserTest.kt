@@ -269,4 +269,84 @@ class Libre3GlucoseParserTest {
 
         assertThat(parsed.isUsable(null)).isTrue()
     }
+
+    // -- the 5 minute value inside a live reading --------------------------------------------------
+
+    private fun hex(text: String): ByteArray =
+        ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    /** A live reading of a real sensor, from RoundWhiteDiscKit `DataPlaneTests` at pin `e66da6c`. */
+    private val captured = "e3386200d6ff0000f023d1386c000b62006c00200a9e03113d03100000"
+
+    private val activatedAtMs = 1_796_166_763_000L
+
+    @Test
+    fun `the 5 minute value of a real sensor message is read`() {
+        val parsed = Libre3GlucoseParser.parse(hex(captured))
+
+        assertThat(parsed.lifeCount).isEqualTo(14563)
+        assertThat(parsed.glucoseMgdl).isEqualTo(98)
+        assertThat(parsed.historicalLifeCount).isEqualTo(14545)
+        assertThat(parsed.historicalMgdl).isEqualTo(108)
+        assertThat(parsed.historicalQualityGood).isTrue()
+    }
+
+    @Test
+    fun `the 5 minute value gets the time of its own life counter`() {
+        val sample = Libre3GlucoseParser.parse(hex(captured))
+            .historicalSampleOrNull(activatedAtMs = activatedAtMs, wearMinutes = 21_600)
+
+        assertThat(sample).isNotNull()
+        assertThat(sample!!.lifeCount).isEqualTo(14545)
+        assertThat(sample.mgdl).isEqualTo(108.0)
+        assertThat(sample.timestampMs).isEqualTo(activatedAtMs + 14545L * 60_000L)
+        assertThat(sample.trendArrowRaw).isNull()
+    }
+
+    @Test
+    fun `a 5 minute value with the data quality mark is not used`() {
+        val bytes = hex(captured)
+        putU16(bytes, 12, 0x806c)
+
+        val parsed = Libre3GlucoseParser.parse(bytes)
+
+        assertThat(parsed.historicalQualityGood).isFalse()
+        assertThat(parsed.historicalSampleOrNull(activatedAtMs = activatedAtMs, wearMinutes = 21_600)).isNull()
+    }
+
+    @Test
+    fun `a 5 minute value outside its range is not used`() {
+        val bytes = hex(captured)
+        putU16(bytes, 12, 0x406c)
+
+        assertThat(
+            Libre3GlucoseParser.parse(bytes).historicalSampleOrNull(activatedAtMs = activatedAtMs, wearMinutes = 21_600),
+        ).isNull()
+    }
+
+    @Test
+    fun `no 5 minute value without a known start time`() {
+        assertThat(
+            Libre3GlucoseParser.parse(hex(captured)).historicalSampleOrNull(activatedAtMs = 0L, wearMinutes = 21_600),
+        ).isNull()
+    }
+
+    @Test
+    fun `no 5 minute value from the warm-up time`() {
+        val bytes = reading(lifeCount = 70)
+        putU16(bytes, 10, 52)
+        putU16(bytes, 17, 110)
+
+        assertThat(
+            Libre3GlucoseParser.parse(bytes).historicalSampleOrNull(activatedAtMs = activatedAtMs, wearMinutes = 21_600, warmupMinutes = 60),
+        ).isNull()
+    }
+
+    @Test
+    fun `no 5 minute value when the sensor sent none yet`() {
+        // A built reading leaves the 5 minute fields at zero, like a sensor that has none yet.
+        assertThat(
+            Libre3GlucoseParser.parse(reading(lifeCount = 120)).historicalSampleOrNull(activatedAtMs = activatedAtMs, wearMinutes = 21_600),
+        ).isNull()
+    }
 }

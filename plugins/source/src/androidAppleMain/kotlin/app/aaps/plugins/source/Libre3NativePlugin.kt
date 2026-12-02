@@ -228,6 +228,7 @@ class Libre3NativePlugin @Inject constructor(
 
         override fun onWarmup(state: Libre3WarmupState) = handleProductionWarmup(state)
         override fun onGlucose(sample: Libre3GlucoseSample) = handleProductionGlucose(sample, this)
+        override fun onHistoricalGlucose(sample: Libre3GlucoseSample) = handleProductionHistorical(sample, this)
         override fun onSession(up: Boolean, reason: String?) = handleProductionSession(up, reason)
         override fun onError(message: String, fatal: Boolean) = handleProductionError(message, fatal)
         override fun onPatchStatus(status: Libre3PatchStatus) = handleProductionPatchStatus(status, this)
@@ -980,6 +981,37 @@ class Libre3NativePlugin @Inject constructor(
             }
             // After the reading is stored, so the missed-reading alarm counts from a real reading.
             host.onReadingStored(sample.timestampMs)
+        }
+    }
+
+    /**
+     * Fills a gap with an older 5 minute value that came inside a live reading.
+     *
+     * Unlike [handleProductionGlucose] this does not write the restart mark, does not tell the
+     * missed-reading alarm that a reading arrived, and does not touch the sensor change entry: the
+     * value is about 18 minutes old and says nothing about now.
+     */
+    private fun handleProductionHistorical(sample: Libre3GlucoseSample, owner: Libre3GlucoseWatcher) {
+        if (Libre3Ingest.isWarmupBlockingIngest(warmupPhase)) return
+        val accepted = ingestLock.withLock {
+            if (owner !== productionWatcher) return
+            Libre3Ingest.shouldAcceptHistorical(sample)
+        }
+        if (!accepted) return
+        val glucoseValues = listOf(Libre3Ingest.mapToGv(sample))
+        ioScope()?.launch {
+            if (owner !== productionWatcher) return@launch
+            val result = persistenceLayer.insertCgmSourceData(
+                Sources.Libre3Native,
+                glucoseValues,
+                emptyList(),
+                sensorInsertionTime = null,
+            )
+            aapsLogger.info(
+                LTag.BGSOURCE,
+                "${Libre3LogMarkers.BG}: gap filled from a 5 minute value lifeCount=${sample.lifeCount} " +
+                    "inserted=${result.inserted.size} updated=${result.updated.size}",
+            )
         }
     }
 

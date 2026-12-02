@@ -12,6 +12,7 @@ import app.aaps.plugins.libre3.parse.Libre3DataFrame
 import app.aaps.plugins.libre3.parse.Libre3GlucoseParser
 import app.aaps.plugins.libre3.parse.Libre3ParseException
 import app.aaps.plugins.libre3.parse.Libre3PatchStatusParser
+import app.aaps.plugins.libre3.parse.historicalSampleOrNull
 import app.aaps.plugins.libre3.parse.toSampleOrNull
 import app.aaps.plugins.libre3.reconnect.Libre3ReconnectPolicy
 import app.aaps.plugins.libre3.reconnect.Libre3RecoveryAction
@@ -548,6 +549,14 @@ class Libre3CgmDriverReal(
         // Writing it here would raise it for a reading that was then dropped, and that reading
         // could never be offered again.
         watcherSnapshot().forEach { it.onGlucose(sample) }
+        // Only after the live value passed every check: a sensor that is not in a good state now
+        // gives no older value either.
+        val historical = reading.historicalSampleOrNull(
+            activatedAtMs = identity.activatedAtMs,
+            wearMinutes = wearMinutes.takeIf { it > 0 },
+            warmupMinutes = identity.warmupMinutes,
+        ) ?: return
+        watcherSnapshot().forEach { it.onHistoricalGlucose(historical) }
     }
 
     private fun publishWarmup(
