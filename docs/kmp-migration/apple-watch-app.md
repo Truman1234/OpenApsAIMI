@@ -345,6 +345,9 @@ New way, the same as Wear OS:
       `IosStepsLifecycle` uses them while the newest row is at most 15 minutes old, else HealthKit.
     - Heart rate: `IosHeartRateSync` does not read HealthKit while the watch sent heart rate in the
       last 15 minutes.
+    - Glucose page: one line under IOB/COB with the newest heart rate (grey when older than 15
+      minutes) and the steps of today, plus the steps of the last hour when they fit
+      (`HealthLine`, values from `HealthDisplay`, read on the watch, not from the iPhone).
 - **Not known yet:** whether watchOS wakes the app in the background every 5 minutes, and how often the
   watch measures the heart rate outside a workout. Only a test on a real watch shows it (the simulator
   has no real heart rate). The plan does not start a workout session to force it: that costs battery

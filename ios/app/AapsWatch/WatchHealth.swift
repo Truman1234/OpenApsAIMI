@@ -31,6 +31,21 @@ import os
 /// When it runs: when the app comes to the front, on a background refresh (asked for every 5 minutes;
 /// watchOS decides how often it really comes), and when HealthKit reports a new heart rate sample in
 /// the background. Each run sends only buckets that were not sent yet.
+/// What the glucose page shows of heart rate and steps. Read from the watch's own HealthKit, not
+/// from the iPhone, by `WatchHealth.refreshDisplay`.
+@MainActor
+final class HealthDisplay: ObservableObject {
+
+    static let shared = HealthDisplay()
+
+    /// The newest heart rate sample, or nil when there is none in the last 24 hours.
+    @Published var heartRate: (bpm: Int, date: Date)?
+    /// Steps since midnight. nil until the first read, or without HealthKit access.
+    @Published var stepsToday: Int?
+    /// Steps in the last 60 minutes.
+    @Published var stepsLastHour: Int?
+}
+
 actor WatchHealth {
 
     static let shared = WatchHealth()
@@ -126,9 +141,11 @@ actor WatchHealth {
 
     // MARK: Collect and send
 
-    /// Sends every finished bucket that was not sent yet. Safe to call often.
+    /// Sends every finished bucket that was not sent yet, and updates what the glucose page shows.
+    /// Safe to call often.
     func collectAndSend() async {
         guard HKHealthStore.isHealthDataAvailable() else { return }
+        await refreshDisplay()
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
             Self.log.info("Session not active, health data waits")
             return
@@ -194,6 +211,44 @@ actor WatchHealth {
             ]) { rows.append(json) }
         }
         return rows
+    }
+
+    // MARK: Display
+
+    /// Reads the newest heart rate, the steps of today and of the last hour for the glucose page.
+    /// A failed read keeps the old values.
+    func refreshDisplay() async {
+        let now = Date()
+        do {
+            let dayAgo = now.addingTimeInterval(-24 * 60 * 60)
+            let latest = HKSampleQueryDescriptor(
+                predicates: [.quantitySample(type: heartRate, predicate: HKQuery.predicateForSamples(withStart: dayAgo, end: now))],
+                sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)],
+                limit: 1
+            )
+            let unit = HKUnit.count().unitDivided(by: .minute())
+            let sample = try await latest.result(for: store).first
+            let today = try await stepSum(from: Calendar.current.startOfDay(for: now), to: now)
+            let lastHour = try await stepSum(from: now.addingTimeInterval(-60 * 60), to: now)
+            await MainActor.run {
+                let display = HealthDisplay.shared
+                display.heartRate = sample.map { (bpm: Int($0.quantity.doubleValue(for: unit).rounded()), date: $0.endDate) }
+                display.stepsToday = today
+                display.stepsLastHour = lastHour
+            }
+        } catch {
+            Self.log.error("HealthKit read for the display failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// The steps from `from` to `to`. HealthKit removes double counts of watch and iPhone here.
+    private func stepSum(from: Date, to: Date) async throws -> Int {
+        let descriptor = HKStatisticsQueryDescriptor(
+            predicate: .quantitySample(type: steps, predicate: HKQuery.predicateForSamples(withStart: from, end: to)),
+            options: .cumulativeSum
+        )
+        let value = try await descriptor.result(for: store)?.sumQuantity()?.doubleValue(for: .count()) ?? 0
+        return Int(value.rounded())
     }
 
     private func readHeartRates(from: Int64, to: Int64) async throws -> [(ms: Int64, bpm: Double)] {

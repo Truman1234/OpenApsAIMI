@@ -64,6 +64,7 @@ extension WatchSession {
 private struct GlucosePage: View {
 
     @EnvironmentObject private var session: WatchSession
+    @ObservedObject private var health = HealthDisplay.shared
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -97,6 +98,7 @@ private struct GlucosePage: View {
                         Label(status.cob, systemImage: "fork.knife")
                     }
                     .font(.footnote)
+                    HealthLine(health: health, now: context.date)
                     HStack {
                         Text(modeText(status.loopMode))
                         Spacer()
@@ -128,6 +130,42 @@ private struct GlucosePage: View {
         case -1: return .red
         default: return .green
         }
+    }
+}
+
+/// Heart rate and steps, from the watch's own HealthKit (`WatchHealth.refreshDisplay`).
+/// Heart rate older than 15 minutes is grey, like an old glucose value. Steps of today always; the
+/// steps of the last hour only when they fit on the line.
+private struct HealthLine: View {
+
+    @ObservedObject var health: HealthDisplay
+    let now: Date
+
+    var body: some View {
+        HStack {
+            if let heartRate = health.heartRate {
+                Label("\(heartRate.bpm)", systemImage: "heart.fill")
+                    .foregroundStyle(now.timeIntervalSince(heartRate.date) > 15 * 60 ? .gray : .red)
+            } else {
+                Label("--", systemImage: "heart.fill").foregroundStyle(.gray)
+            }
+            Spacer()
+            if let today = health.stepsToday {
+                ViewThatFits(in: .horizontal) {
+                    if let hour = health.stepsLastHour {
+                        HStack(spacing: 4) {
+                            Label(today.formatted(), systemImage: "figure.walk")
+                            Text("\(hour.formatted())/h").foregroundStyle(.secondary)
+                        }
+                    }
+                    Label(today.formatted(), systemImage: "figure.walk")
+                }
+            } else {
+                Label("--", systemImage: "figure.walk").foregroundStyle(.gray)
+            }
+        }
+        .font(.footnote)
+        .lineLimit(1)
     }
 }
 
