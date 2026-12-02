@@ -65,6 +65,14 @@ class UnifiedActivityProviderMTR @Inject constructor(
          * synced to Nightscout, so on Android nothing here changes.
          */
         internal const val HEALTHKIT_DEVICE = "HealthKit"
+
+        /**
+         * Device name of the heart rate and step rows the AAPS app on the Apple Watch sends
+         * (`WatchHealth.swift`, every 5 minutes). It is a watch, so [isWearDevice] is true for it, as
+         * for a Wear OS watch. The iPhone uses it to tell whether the watch delivers right now
+         * (`IosHeartRateSync`, `watchStepBuckets`). The Swift side writes the same text.
+         */
+        internal const val APPLE_WATCH_DEVICE = "Apple Watch"
         private const val SOURCE_PHONE = "PhoneSensor"
         private const val SOURCE_GARMIN = "Garmin-Watchface"
         /** [LoopHubImpl.storeHeartRate] default when watchface omits `device`. */

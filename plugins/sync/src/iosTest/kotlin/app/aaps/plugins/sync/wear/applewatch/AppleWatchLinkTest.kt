@@ -81,6 +81,39 @@ class AppleWatchLinkTest {
     }
 
     @Test
+    fun heartRateAndStepsFromTheHealthQueueGoToThePhone() {
+        val heartRate = EventData.ActionHeartRate(duration = 300_000L, timestamp = 1_000L, beatsPerMinute = 72.0, device = "Apple Watch")
+        val steps = EventData.ActionStepsRate(
+            duration = 300_000L, timestamp = 1_000L, steps5min = 10, steps10min = 20, steps15min = 30,
+            steps30min = 40, steps60min = 50, steps180min = 60, device = "Apple Watch"
+        )
+
+        link.healthFromWatch(heartRate.serialize())
+        link.healthFromWatch(steps.serialize())
+
+        assertEquals(72.0, assertIs<EventData.ActionHeartRate>(toPhone[0]).beatsPerMinute)
+        assertEquals(10, assertIs<EventData.ActionStepsRate>(toPhone[1]).steps5min)
+        assertEquals(AppleWatchLink.SOURCE_NODE_ID, toPhone[1].sourceNodeId)
+    }
+
+    @Test
+    fun aCommandFromTheHealthQueueIsDropped() {
+        // The queue can deliver hours later. A bolus must never come this way.
+        link.healthFromWatch(EventData.ActionBolusPreCheck(insulin = 1.0, carbs = 0).serialize())
+
+        assertTrue(toPhone.isEmpty())
+    }
+
+    @Test
+    fun healthDataIsDroppedWhileThePluginIsOff() {
+        enabled = false
+
+        link.healthFromWatch(EventData.ActionHeartRate(300_000L, 1_000L, 72.0, "Apple Watch").serialize())
+
+        assertTrue(toPhone.isEmpty())
+    }
+
+    @Test
     fun theInstalledCompanionIsTheOneThePluginWillUse() {
         installAppleWatchCompanion(companion)
 

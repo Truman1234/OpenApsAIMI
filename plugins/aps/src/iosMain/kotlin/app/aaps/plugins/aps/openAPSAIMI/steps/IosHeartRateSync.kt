@@ -49,7 +49,15 @@ interface IosHeartRateSource {
  *
  * No permission, no data: a refused read gives no sample, and then no row is written.
  *
+ * ### While the Apple Watch app delivers
+ *
+ * The AAPS app on the watch sends its own heart rate every 5 minutes, like a Wear OS watch on
+ * Android. While it does ([watchDelivers] is true), this sync does not run and does not store its
+ * run time. So when the watch stops, the next minute runs a HealthKit read at once.
+ *
  * @param write stores the rows, normally `PersistenceLayer.insertOrUpdateHeartRates`.
+ * @param watchDelivers true when the Apple Watch app sent heart rate in the last
+ *   [WATCH_FRESH_MS] before the given time.
  * @param log gets `true` for a warning and `false` for an info line.
  */
 internal class IosHeartRateSync(
@@ -59,10 +67,14 @@ internal class IosHeartRateSync(
     private val lastSyncMs: () -> Long,
     private val storeLastSyncMs: (Long) -> Unit,
     private val log: (Boolean, String) -> Unit,
+    private val watchDelivers: suspend (Long) -> Boolean = { false },
 ) {
 
     @Volatile
     private var lastWrittenSampleMs: Long? = null
+
+    @Volatile
+    private var watchWasDelivering = false
 
     /** True when a run is due at [nowMs]: never ran, a full period passed, or the clock went back. */
     fun isDue(nowMs: Long): Boolean {
@@ -79,6 +91,12 @@ internal class IosHeartRateSync(
     suspend fun runIfDue(nowMs: Long): HR? {
         if (!isEnabled()) return null
         if (!isDue(nowMs)) return null
+        val fromWatch = watchDelivers(nowMs)
+        if (fromWatch != watchWasDelivering) {
+            watchWasDelivering = fromWatch
+            log(false, if (fromWatch) "heart rate sync: the Apple Watch app delivers, HealthKit read paused" else "heart rate sync: no heart rate from the Apple Watch app, HealthKit read again")
+        }
+        if (fromWatch) return null
 
         val reading = source.fetchNewestHeartRate(nowMs - LOOKBACK_MS, nowMs)
         // Stored even when there was no sample, as Android stores its last sync time after a run
@@ -117,5 +135,8 @@ internal class IosHeartRateSync(
 
         /** Same as Android, which writes its 5 minute sync interval as the row duration. */
         const val ROW_DURATION_MS = 5L * 60L * 1000L
+
+        /** The watch counts as delivering while its newest row is at most this old: three missed packages. */
+        const val WATCH_FRESH_MS = 15L * 60L * 1000L
     }
 }
