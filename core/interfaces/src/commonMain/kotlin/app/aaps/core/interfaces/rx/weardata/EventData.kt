@@ -492,6 +492,10 @@ sealed class EventData : Event() {
         // Null when no DKA guard ran in the last 15 minutes (another APS plugin), or from an older sender.
         val dkaRisk: String? = null,
         val dkaReason: String? = null,
+        // The ketone value the DKA guard uses now, in the user's unit and ready to show ("3 mg/dL"), and when it
+        // was entered. Null when there is none in the last 4 hours, or from an older sender.
+        val ketoneText: String? = null,
+        val ketoneAt: Long? = null,
         // The AIMI mode that runs now (a meal, sport, sleep ...), the newest one: its name, ready to show, and when it
         // ends (epoch ms). Null when none runs, or from an older sender.
         val aimiMode: String? = null,

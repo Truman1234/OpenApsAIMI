@@ -27,6 +27,9 @@
     <string name="aimi_dka_ketone_invalid">DKA protection: ketone value ignored. Please enter a number between 0 and 8 mmol/L (0 and 83 mg/dL).</string>
     <string name="aimi_dka_enter_ketones_action">Enter ketones</string>
     <string name="aimi_dka_ketones">Ketones</string>
+    <string name="aimi_dka_ketone_value_mgdl_only" comment="%1$s = ketone value in mg/dL. Example: 3 mg/dL">%1$s mg/dL</string>
+    <string name="aimi_dka_ketone_last" comment="%1$s = ketone value with unit, %2$s = time it was entered, %3$s = time it stops counting. Example: Last ketone value: 3 mg/dL at 19:25. Counts until 23:25.">Last ketone value: %1$s at %2$s. Counts until %3$s.</string>
+    <string name="aimi_dka_ketone_none">No ketone value in the last 4 hours.</string>
     <string name="aimi_dka_ketone_value_mmol" comment="%1$s = ketone value with one decimal. Example: 0.8 mmol/L">%1$s mmol/L</string>
     <string name="aimi_dka_ketone_value_mgdl" comment="%1$s = ketone value in mg/dL, %2$s = the same value in mmol/L. Example: 8 mg/dL (0.8 mmol/L)">%1$s mg/dL (%2$s mmol/L)</string>
     <string name="aimi_dka_floor_enabled_title">Semaglutide: minimum insulin (basal floor)</string>

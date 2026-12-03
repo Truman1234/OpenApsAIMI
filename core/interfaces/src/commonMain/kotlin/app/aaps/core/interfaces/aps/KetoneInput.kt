@@ -30,4 +30,19 @@ interface KetoneInput {
      * @param value in mg/dL when [mgdl] is true, else in mmol/L.
      */
     fun store(value: Double, mgdl: Boolean, nowMs: Long): Boolean
+
+    /**
+     * The ketone value the DKA guard uses at [nowMs], from the watch or the settings field, or null
+     * when there is none or it is older than the 4 hours it counts.
+     */
+    fun lastValue(nowMs: Long): KetoneReading?
 }
+
+/**
+ * A stored ketone value.
+ *
+ * @param text the value in the user's unit, ready to show, for example "3 mg/dL"
+ * @param timestampMs when it was measured (entered)
+ * @param validUntilMs when the DKA guard stops using it
+ */
+data class KetoneReading(val text: String, val timestampMs: Long, val validUntilMs: Long)

@@ -25,12 +25,21 @@ import app.aaps.core.keys.IntKey
 import app.aaps.core.keys.interfaces.BooleanPreferenceKey
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.ComposeScreenContent
+import app.aaps.core.ui.compose.LocalDateUtil
 import app.aaps.core.ui.compose.LocalPreferences
 import app.aaps.core.ui.compose.preference.LocalNavigateToCompose
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.aps.ApsStrings
+import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
+import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
+import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaDoubleStateKey
+import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaLongStateKey
+import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaStringKey
+import app.aaps.plugins.aps.openAPSAIMI.dka.KETONE_VALIDITY_MS
+import app.aaps.plugins.aps.openAPSAIMI.dka.KetoneUnit
+import app.aaps.plugins.aps.openAPSAIMI.dka.lastKetone
 import app.aaps.plugins.aps.openAPSAIMI.keys.AimiLongKey
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.EndometriosisFlareClock
 import kotlinx.coroutines.delay
@@ -109,6 +118,54 @@ private fun EndometriosisFlareNote() {
 }
 
 private const val FLARE_NOTE_REFRESH_MS = 60_000L
+
+/**
+ * The DKA protection page: the ketone value the DKA guard uses now, then the rows. There is no other
+ * place on the phone that shows it, and a value from the watch is entered without the settings field.
+ */
+@Composable
+internal fun AimiDkaPage(screen: PreferenceSubScreenDef, onBack: () -> Unit, highlightKey: String? = null) {
+    AimiPreferenceSubScreen(screen = screen, onBack = onBack, highlightKey = highlightKey, header = { KetoneLastValueNote() })
+}
+
+/**
+ * "Last ketone value: 3 mg/dL at 19:25. Counts until 23:25." or "No ketone value in the last 4 hours."
+ * Follows the stored value and the unit setting, and is checked again every minute, so it turns into
+ * the second text when the value stops counting.
+ */
+@Composable
+private fun KetoneLastValueNote() {
+    val preferences = LocalPreferences.current
+    val dateUtil = LocalDateUtil.current
+    val mmol by remember { preferences.observe(AimiDkaDoubleStateKey.KetoneMmol) }.collectAsState()
+    val at by remember { preferences.observe(AimiDkaLongStateKey.KetoneTimestamp) }.collectAsState()
+    val unit by remember { preferences.observe(AimiDkaStringKey.KetoneUnitChoice) }.collectAsState()
+    var nowMs by remember { mutableLongStateOf(aimiWallClockMs()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(FLARE_NOTE_REFRESH_MS)
+            nowMs = aimiWallClockMs()
+        }
+    }
+    val last = lastKetone(mmol, at, nowMs)
+    if (last == null) {
+        PageNote(text = stringResource(ApsStrings.aimi_dka_ketone_none), secondText = null, warning = false)
+    } else {
+        val mgdl = unit == KetoneUnit.MGDL.name
+        val value = if (mgdl) stringResource(ApsStrings.aimi_dka_ketone_value_mgdl_only, aimiFmt0(KetoneUnit.MGDL.fromMmol(last.first)))
+        else stringResource(ApsStrings.aimi_dka_ketone_value_mmol, aimiFmt1(last.first))
+        PageNote(
+            text = stringResource(
+                ApsStrings.aimi_dka_ketone_last,
+                value,
+                dateUtil.timeString(last.second),
+                dateUtil.timeString(last.second + KETONE_VALIDITY_MS),
+            ),
+            secondText = null,
+            warning = false,
+        )
+    }
+}
 
 /** The live value of [key]: the page redraws when the switch row changes it. */
 @Composable
