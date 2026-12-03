@@ -51,6 +51,10 @@ struct Status: Decodable {
     let modeEndTime: Int64?
     let dkaRisk: String?
     let dkaReason: String?
+    /// The ketone value the DKA guard uses now, in the user's unit ("3 mg/dL"), and when it was
+    /// entered (epoch ms). Nil when there is none in the last 4 hours, or from an older phone.
+    let ketoneText: String?
+    let ketoneAt: Int64?
     /// The running AIMI mode, already translated on the phone, or nil when none runs.
     let aimiMode: String?
     /// When the running AIMI mode ends, in ms since 1970.

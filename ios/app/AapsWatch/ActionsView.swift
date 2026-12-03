@@ -194,11 +194,19 @@ private struct KetonesView: View {
     private var value: Double { mgdl ? Double(step) : Double(step) / 10 }
 
     var body: some View {
-        Picker("Ketones", selection: $step) {
-            ForEach(steps, id: \.self) { Text(text($0)).tag($0) }
+        VStack(spacing: 4) {
+            // The value the DKA guard uses now, so you see whether a new measurement is due.
+            Text(lastValue)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+            Picker("Ketones", selection: $step) {
+                ForEach(steps, id: \.self) { Text(text($0)).tag($0) }
+            }
+            .pickerStyle(.wheel)
+            .labelsHidden()
         }
-        .pickerStyle(.wheel)
-        .labelsHidden()
         .navigationTitle("Ketones")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -213,7 +221,16 @@ private struct KetonesView: View {
         }
     }
 
-    private func text(_ step: Int) -> String {
+    /// "Last: 3 mg/dL, 19:25", or a note that there is none in the last 4 hours.
+    private var lastValue: String {
+        guard let status = session.status, let text = status.ketoneText, let at = status.ketoneAt else {
+            return String(localized: "No value in the last 4 h")
+        }
+        let time = Date(timeIntervalSince1970: TimeInterval(at) / 1000).formatted(date: .omitted, time: .shortened)
+        return String(localized: "Last: \(text), \(time)")
+    }
+
+        private func text(_ step: Int) -> String {
         mgdl ? "\(step) mg/dL" : String(format: "%.1f mmol/L", Double(step) / 10)
     }
 }

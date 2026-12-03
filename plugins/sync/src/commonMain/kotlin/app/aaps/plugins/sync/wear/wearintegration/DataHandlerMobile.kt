@@ -1771,6 +1771,7 @@ class DataHandlerMobile(
         val eatReminderState = eatReminder.state.value
         // The DKA guard's last result; null with another APS plugin or when the loop has not run for a while
         val dka = dkaStatus.current(Clock.System.now().toEpochMilliseconds())
+        val ketone = ketoneInput.lastValue(Clock.System.now().toEpochMilliseconds())
         // The AIMI mode that runs now, the newest, by the rules of the AIMI Remote Control. "stop" only ends the others.
         val nowMs = Clock.System.now().toEpochMilliseconds()
         val aimiMode = RemoteControlCommands.activeModes(
@@ -1805,6 +1806,8 @@ class DataHandlerMobile(
                 eatReminderEndsAt = eatReminderState?.endsAt,
                 dkaRisk = dka?.risk,
                 dkaReason = dka?.reason,
+                ketoneText = ketone?.text,
+                ketoneAt = ketone?.timestampMs,
                 aimiMode = aimiMode?.let { rh.gs(it.mode.name) },
                 aimiModeEndsAt = aimiMode?.let { it.startedAt + it.durationMs },
                 sensorAge = deviceAge(TE.Type.SENSOR_CHANGE, IntKey.OverviewSageWarning, IntKey.OverviewSageCritical),

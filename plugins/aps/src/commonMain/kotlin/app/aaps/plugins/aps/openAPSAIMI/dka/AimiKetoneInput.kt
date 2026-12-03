@@ -2,12 +2,15 @@ package app.aaps.plugins.aps.openAPSAIMI.dka
 
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.aps.KetoneInput
+import app.aaps.core.interfaces.aps.KetoneReading
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.ApsStrings
+import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
+import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -27,6 +30,21 @@ internal fun storeKetoneMmol(preferences: Preferences, mmol: Double, nowMs: Long
     preferences.put(AimiDkaLongStateKey.KetoneTimestamp, nowMs)
     preferences.put(AimiDkaIntStateKey.LastRisk, 0)
 }
+
+/** How long the DKA guard uses a ketone value. */
+internal val KETONE_VALIDITY_MS: Long = DkaConfig().ketoneValidityMs
+
+/**
+ * The stored ketone value in mmol/L and its time, or null when there is none or it no longer counts
+ * at [nowMs]. The same rule as the DKA guard.
+ */
+internal fun lastKetone(mmol: Double, timestampMs: Long, nowMs: Long): Pair<Double, Long>? =
+    if (timestampMs > 0L && nowMs - timestampMs <= KETONE_VALIDITY_MS && isValidKetoneMmol(mmol)) mmol to timestampMs else null
+
+/** The ketone value in the user's unit, ready to show: "3 mg/dL" or "0.3 mmol/L". */
+internal fun ketoneText(rh: TextResolver, mmol: Double, mgdl: Boolean): String =
+    if (mgdl) rh.gs(ApsStrings.aimi_dka_ketone_value_mgdl_only, aimiFmt0(KetoneUnit.MGDL.fromMmol(mmol)))
+    else rh.gs(ApsStrings.aimi_dka_ketone_value_mmol, aimiFmt1(mmol))
 
 /** [KetoneInput] for the AIMI DKA guard. Used by the watch (`DataHandlerMobile`). */
 @ContributesBinding(AppScope::class)
@@ -54,6 +72,15 @@ class AimiKetoneInput(
         storeKetoneMmol(preferences, mmol, nowMs)
         aapsLogger.info(LTag.APS, "AIMI DKA: ketone value from the watch stored")
         return true
+    }
+
+    override fun lastValue(nowMs: Long): KetoneReading? {
+        val (mmol, at) = lastKetone(
+            preferences.get(AimiDkaDoubleStateKey.KetoneMmol),
+            preferences.get(AimiDkaLongStateKey.KetoneTimestamp),
+            nowMs
+        ) ?: return null
+        return KetoneReading(ketoneText(rh, mmol, unitMgdl), at, at + KETONE_VALIDITY_MS)
     }
 
     private fun toMmol(value: Double, mgdl: Boolean): Double? =

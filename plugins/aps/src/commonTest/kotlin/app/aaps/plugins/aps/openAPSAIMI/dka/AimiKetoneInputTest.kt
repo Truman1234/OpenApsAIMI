@@ -56,6 +56,20 @@ class AimiKetoneInputTest {
         assertTrue(input.unitMgdl)
     }
 
+    @Test
+    fun `the last value counts for 4 hours, the same as in the DKA guard`() {
+        val at = 1_000_000L
+        assertEquals(0.8 to at, lastKetone(0.8, at, at + KETONE_VALIDITY_MS))
+        assertNull(lastKetone(0.8, at, at + KETONE_VALIDITY_MS + 1))
+        assertEquals(4 * 3_600_000L, KETONE_VALIDITY_MS)
+    }
+
+    @Test
+    fun `no value was ever entered means no last value`() {
+        assertNull(lastKetone(0.0, 0L, 1_000L))
+        assertNull(input.lastValue(1_000L))
+    }
+
     private object AnyText : TextResolver {
         override fun gs(ref: TextRef): String = "text"
         override fun gs(ref: TextRef, vararg args: Any?): String = "text"

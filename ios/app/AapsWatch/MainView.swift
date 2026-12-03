@@ -271,6 +271,7 @@ private struct DetailsPage: View {
                     row("IOB", status.iobDetail.isEmpty ? status.iobSum : status.iobDetail)
                     row("COB", status.cob)
                     row("BGI", status.bgi)
+                    row("Ketones", ketoneLine(status))
                     row("Reservoir", status.reservoirString)
                     row("Battery", status.battery)
                 } else {
@@ -287,6 +288,12 @@ private struct DetailsPage: View {
             Spacer()
             Text(value).multilineTextAlignment(.trailing)
         }
+    }
+
+    /// "3 mg/dL, 19:25", or "--" when there is no value in the last 4 hours.
+    private func ketoneLine(_ status: Status) -> String {
+        guard let text = status.ketoneText, let at = status.ketoneAt else { return "--" }
+        return "\(text), \(Date(timeIntervalSince1970: TimeInterval(at) / 1000).formatted(date: .omitted, time: .shortened))"
     }
 }
 

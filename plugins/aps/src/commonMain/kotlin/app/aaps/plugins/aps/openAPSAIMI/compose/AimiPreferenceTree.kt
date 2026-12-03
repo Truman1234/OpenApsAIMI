@@ -118,6 +118,9 @@ internal class AimiPreferenceTree(
         cards[screen.key]?.let { card ->
             return ComposeScreenContent { onBack -> AimiFeatureCardPage(card = card, screen = screen, onBack = onBack) }
         }
+        if (screen.key == DKA_KEY) {
+            return ComposeScreenContent { onBack -> AimiDkaPage(screen = screen, onBack = onBack) }
+        }
         if (screen.key == EXPERT_KEY) {
             return ComposeScreenContent { onBack ->
                 AimiExpertPage(
@@ -141,6 +144,8 @@ internal class AimiPreferenceTree(
         return ComposeScreenContent { onBack ->
             if (card != null) {
                 AimiFeatureCardPage(card = card, screen = entry.screen, onBack = onBack, highlightKey = entry.row.key)
+            } else if (entry.screen.key == DKA_KEY) {
+                AimiDkaPage(screen = entry.screen, onBack = onBack, highlightKey = entry.row.key)
             } else {
                 AimiPreferenceSubScreen(screen = entry.screen, onBack = onBack, highlightKey = entry.row.key)
             }
@@ -209,7 +214,7 @@ internal class AimiPreferenceTree(
      */
     private fun dkaSubScreen(): PreferenceSubScreenDef =
         PreferenceSubScreenDef(
-            key = "aimi_compose_dka",
+            key = DKA_KEY,
             title = ApsStrings.aimi_dka_screen_title,
             summary = ApsStrings.aimi_dka_screen_summary,
             items = shown(
@@ -289,6 +294,9 @@ internal class AimiPreferenceTree(
 
         /** Key of the "User preferences" header, the only AIMI sub screen drawn inside the card. */
         const val USER_PREFERENCES_KEY: String = "aimi_user_preferences"
+
+        /** The DKA protection page. It has its own page, with the last ketone value on top. */
+        const val DKA_KEY: String = "aimi_compose_dka"
 
         /** Key of the Expert area. */
         const val EXPERT_KEY: String = "aimi_compose_expert"

@@ -421,6 +421,11 @@ Built (2026-12-03), not yet tested on a watch:
   `isValidKetoneMmol`, shared with `AimiDkaCoordinator.takeOverKetoneEntry`).
 - `DataHandlerMobile.handleKetonePreCheck` / `handleKetoneConfirmed`: needs Wear control, checks
   again on Confirm. Not a treatment, so no batch executor and no Nightscout entry.
+- The value is shown (asked for on 2026-12-03, there was no place that showed it): on the iPhone at
+  the top of the AIMI DKA page (`AimiDkaPage`, "Last ketone value: 3 mg/dL at 19:25. Counts until
+  23:25."), on the watch above the ketone wheel and on the details page. The phone sends it with every
+  status (`EventData.Status.ketoneText`, `ketoneAt`), from `KetoneInput.lastValue`, so a new value
+  shows on the watch with the next status.
 ### 6.5 Smaller items (messages exist)
 
 - QuickWizard buttons (`ActionQuickWizardPreCheck`).
