@@ -426,6 +426,29 @@ class IosSystemNotificationPlatformTest {
         assertFalse(platform.handleNotificationAction(8, platform.notificationActionId(0)))
     }
 
+    /**
+     * The button text is read when the first alarm with that button is posted, not at start up:
+     * at start up the texts may not be loaded yet, and iOS keeps the text of a registered button.
+     */
+    @Test
+    fun `the alarm button text is read at the first alarm, once`() {
+        var labelReads = 0
+        val lazyPlatform = IosSystemNotificationPlatform(
+            SilentLogger,
+            alarmPlayer,
+            alarmActionLabel = { labelReads++; "Snooze" },
+            onAlarmAction = { }
+        ) { overrideDnd }
+        lazyPlatform.onDismissed { }
+        assertEquals(0, labelReads)
+
+        val high = AapsNotification(id = NotificationId.BG_HYPER, instanceKey = 7, text = "High", level = NotificationLevel.URGENT)
+        lazyPlatform.categoryFor(high)
+        lazyPlatform.categoryFor(high.copy(instanceKey = 8))
+
+        assertEquals(1, labelReads)
+    }
+
     /** A fixed alarm button beats a dynamic one when a notification somehow carries both. */
     @Test
     fun `an alarm action on the id wins over a generic action on the same notification`() {

@@ -19,6 +19,7 @@ import app.aaps.core.interfaces.rx.events.EventMobileToWear
 import app.aaps.core.interfaces.rx.weardata.EventData
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.alerts.title
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -172,9 +173,19 @@ class CommonNotificationManager(
         _notifications.value = current
 
         // The platform gets the whole notification and decides what, if anything, to show.
+        // A CGM alarm is titled with its own name ("High", "Urgent low"), as in its settings. Before,
+        // it read "INFO" or "Urgent Alarm", which does not tell which alarm it is - least of all on a
+        // watch, where only the start of the text fits.
+        val cgmAlarm = CgmAlarmType.byNotificationId(id)
         platform.show(
             notification = notification,
-            title = rh.gs(if (level == NotificationLevel.URGENT) CoreUiStrings.urgent_alarm else CoreUiStrings.info)
+            title = rh.gs(
+                when {
+                    cgmAlarm != null                   -> cgmAlarm.title
+                    level == NotificationLevel.URGENT -> CoreUiStrings.urgent_alarm
+                    else                               -> CoreUiStrings.info
+                }
+            )
         )
         refreshAlarmSound()
 
