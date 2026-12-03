@@ -369,11 +369,29 @@ you sit at the phone.
   what rings. The watch only shows it.
 - Check first which of these the iOS phone already sends (`AppleWatchLink` routing).
 
+**Finding (2026-12-03), before any watch code:** the iPhone already sends `CgmAlarm` and
+`AlarmRinging`, and handles the answers. But it sends them only while the watch app is reachable,
+that is open. With the iPhone locked, iOS forwards the AAPS notification itself. Tested on a real
+watch: the high alarm came to the watch, the watch vibrated, and "Snooze" on the watch ended the
+alarm on the iPhone too. Two things to know from that test:
+
+- An alarm with the sound "none" is a silent notification. The watch does not vibrate for it.
+- Fixed then: the button read `cgm_alarm_acknowledge` (registered before the texts were loaded), and
+  the title read "INFO" (now the alarm's own name, "High").
+
+So 6.2 is mostly done by the iPhone's own notifications. Still open, and not urgent: show the alarm in
+the watch app while the app is open (iOS does not forward then). Waking the watch app from the iPhone
+through the complication (about 50 times a day) only if a gap shows up in use.
+
 ### 6.3 Carbs without bolus, and eCarbs
 
 Today the watch can enter food only with the wizard, which always computes a bolus. A hypo needs
 carbs only. New action "Carbs": wheel for grams, time shift and duration (0 = all now). It sends the
 existing `ActionECarbsPreCheck`; the phone confirms with its normal text, then `ActionECarbsConfirmed`.
+
+Built (2026-12-03), not yet tested on a watch: `CarbsView` in `ActionsView.swift`, between Bolus and
+Wizard. Grams 0 to the phone's max carbs, start -60 to +300 min in 15 min steps, duration 0 to 8 h,
+the same ranges as the Wear OS eCarbs screen. The phone side (`handleECarbsPreCheck`) was there.
 
 ### 6.4 Enter a ketone value
 
