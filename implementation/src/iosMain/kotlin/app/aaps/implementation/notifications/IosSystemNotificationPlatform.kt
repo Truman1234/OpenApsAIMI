@@ -53,8 +53,10 @@ class IosSystemNotificationPlatform(
      */
     private val chosenMelody: (AlarmSoundCategory) -> AlarmMelody? = { null },
     /**
-     * The button text of an [AlarmAction] (for example "Hypo treated"). Read when the categories
-     * are registered, at start up.
+     * The button text of an [AlarmAction] (for example "Hypo treated"). Read the first time an alarm
+     * with that button is posted, not at start up: at start up the app's texts may not be loaded
+     * yet, and iOS keeps a category's button text once it is registered. A watch showed the button
+     * as `cgm_alarm_acknowledge` that way (2026-12-03).
      */
     private val alarmActionLabel: (AlarmAction) -> String = { it.name },
     /**
@@ -111,6 +113,9 @@ class IosSystemNotificationPlatform(
 
     /** Label sets already registered as a category, so posting the same buttons again does not. */
     private val knownActionCategoryIds = mutableSetOf<String>()
+
+    /** Alarm buttons already registered as a category, see [registerAlarmCategoryIfNeeded]. */
+    private val knownAlarmActions = mutableSetOf<AlarmAction>()
 
     /**
      * Resolved on first use, not in the constructor.
@@ -317,8 +322,9 @@ class IosSystemNotificationPlatform(
      * silently stop the first one's callbacks.
      */
     override fun onDismissed(callback: (instanceKey: Int) -> Unit) {
-        val categories = setOf(dismissibleCategory()) + if (onAlarmAction != null) AlarmAction.entries.map { alarmActionCategory(it) } else emptyList()
-        IosNotificationDelegate.register(categories) { actionId, notificationId ->
+        // Only the plain category here. The alarm button categories follow when the first alarm with
+        // that button is posted, once the texts are loaded (see alarmActionLabel).
+        IosNotificationDelegate.register(setOf(dismissibleCategory())) { actionId, notificationId ->
             // Only answer a button of a notification this class posted.
             val instanceKey = instanceKeyOf(notificationId)
             if (instanceKey != null) {
@@ -372,7 +378,10 @@ class IosSystemNotificationPlatform(
      */
     internal fun categoryFor(notification: AapsNotification): String {
         val byAlarmAction = categoryFor(notification.id)
-        if (byAlarmAction != CATEGORY) return byAlarmAction
+        if (byAlarmAction != CATEGORY) {
+            notification.id.alarmAction?.let { registerAlarmCategoryIfNeeded(it) }
+            return byAlarmAction
+        }
         if (notification.actions.isEmpty()) return CATEGORY
         return registerActionsCategoryIfNeeded(notification.actions)
     }
@@ -478,6 +487,16 @@ class IosSystemNotificationPlatform(
      * The button has no options, so pressing it does not open the app: iOS wakes the app in the
      * background to run it, which is what a person in a hypo with a locked phone needs.
      */
+    /**
+     * Registers the category with the button of [action] the first time an alarm uses it, with the
+     * label as it reads now. Never before the first alarm, see [alarmActionLabel]. A notification
+     * shown before the next app start keeps its button: iOS keeps the registered categories while
+     * the app runs, and after a restart the next alarm registers it again.
+     */
+    private fun registerAlarmCategoryIfNeeded(action: AlarmAction) {
+        if (knownAlarmActions.add(action)) IosNotificationDelegate.addCategories(setOf(alarmActionCategory(action)))
+    }
+
     private fun alarmActionCategory(action: AlarmAction): UNNotificationCategory =
         UNNotificationCategory.categoryWithIdentifier(
             identifier = alarmActionCategoryId(action),
