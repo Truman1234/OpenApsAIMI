@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
+import kotlin.time.Clock
 import kotlin.time.TimeSource
 
 /**
@@ -306,6 +307,9 @@ internal class Libre3GattClientIos(
         )
     }
 
+    /** Wall clock time. It keeps running while the app sleeps, which is what [awaitReady] needs. */
+    private fun wallClockMs(): Long = Clock.System.now().toEpochMilliseconds()
+
     /**
      * Waits a little for Bluetooth to be on.
      *
@@ -378,7 +382,17 @@ internal class Libre3GattClientIos(
      * @return true when the link is ready. On false the link has already been cancelled.
      */
     private fun awaitReady(latch: CompletableDeferred<String>, timeoutMs: Long, keepRequestOnTimeout: Boolean = false): Boolean {
+        val startMs = wallClockMs()
         var outcome = runBlocking { withTimeoutOrNull(timeoutMs) { latch.await() } }
+        // A wait that ended much later than planned means the app was asleep. iOS may have woken
+        // it for this very link, and its news can still be on the way. On 2026-12-03 the time limit
+        // won that race and the link was thrown away, so the news gets a short moment first.
+        if (outcome == null && !latch.isCompleted && !linkUp && !cancelled &&
+            wallClockMs() - startMs - timeoutMs > WAKE_LATE_MS
+        ) {
+            Libre3Log.i("${Libre3LogMarkers.SESSION}: the app was asleep, waiting a moment for Bluetooth news")
+            outcome = runBlocking { withTimeoutOrNull(WAKE_SETTLE_MS) { latch.await() } }
+        }
         // A link that is already up when the time runs out only needs its channels. On a real
         // sensor it came up in the very second the limit was reached and was then thrown away.
         if (outcome == null && linkUp && !latch.isCompleted && !cancelled) {
@@ -775,6 +789,12 @@ internal class Libre3GattClientIos(
 
         /** Extra time for a link that is up but whose channels are not known yet. */
         const val LINK_UP_GRACE_MS = 10_000L
+
+        /** A wait that ends this much later than planned means the app was asleep. */
+        const val WAKE_LATE_MS = 30_000L
+
+        /** How long a wait that ended after a sleep still listens for the news of the link. */
+        const val WAKE_SETTLE_MS = 3_000L
 
         /** Marks that the connect request finished before the scan saw anything. */
         private const val LINK_ANSWER = "link"

@@ -1051,13 +1051,30 @@ class Libre3NativePlugin @Inject constructor(
      * killed a link that came up in the same second, because iOS woke the app for the link and the
      * watchdog's time had run out while the app was asleep. A connect that has run longer than that
      * is treated as stuck, and the watchdog asks again as before.
+     *
+     * When its wait ends much later than planned, the app was asleep. iOS wakes the app when the
+     * open connect request comes up, and then every wait that ended during the sleep ends in the
+     * same moment, before the news of the link has arrived. On 2026-12-03 this still threw away four
+     * links that had just come up. So after a sleep the watchdog first waits [WAKE_SETTLE_MS] and
+     * looks again.
      */
     private fun armReconnectWatchdog() {
         reconnectWatchdog?.cancel()
         reconnectWatchdog = ioScope()?.launch {
-            delay(RECONNECT_WATCHDOG_MS)
+            var waitMs = RECONNECT_WATCHDOG_MS
             while (true) {
+                val startMs = currentTimeMs()
+                delay(waitMs)
                 if (driver.isSessionUp()) return@launch
+                val lateMs = currentTimeMs() - startMs - waitMs
+                if (lateMs > WAKE_LATE_MS) {
+                    aapsLogger.info(
+                        LTag.BGSOURCE,
+                        "${Libre3LogMarkers.SESSION}: the app was asleep for about ${lateMs / 1000} s, waiting ${WAKE_SETTLE_MS / 1000} s for the link that may have woken it",
+                    )
+                    waitMs = WAKE_SETTLE_MS
+                    continue
+                }
                 val since = connectingSinceMs
                 val connectingForMs = if (since > 0L) currentTimeMs() - since else Long.MAX_VALUE
                 if (connectingForMs >= CONNECTING_GRACE_MS) break
@@ -1065,7 +1082,7 @@ class Libre3NativePlugin @Inject constructor(
                     LTag.BGSOURCE,
                     "${Libre3LogMarkers.SESSION}: session still down, but a connect is running for ${connectingForMs / 1000} s, not asking again yet",
                 )
-                delay(CONNECTING_GRACE_MS - connectingForMs + 1_000L)
+                waitMs = CONNECTING_GRACE_MS - connectingForMs + 1_000L
             }
             val identity = sensorStore.loadIdentity() ?: return@launch
             aapsLogger.info(
@@ -1514,5 +1531,14 @@ class Libre3NativePlugin @Inject constructor(
          * iPhone driver keeps a request for the known sensor open, so a normal wait is never cut.
          */
         private const val CONNECTING_GRACE_MS = 6L * 60L * 1000L
+
+        /** A wait that ends this much later than planned means the app was asleep. */
+        private const val WAKE_LATE_MS = 30L * 1000L
+
+        /**
+         * How long the watchdog waits after the app woke up before it may ask again. Long enough
+         * for a link that came up to finish its handshake, which took about 12 s on a real sensor.
+         */
+        private const val WAKE_SETTLE_MS = 45L * 1000L
     }
 }
