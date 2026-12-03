@@ -39,6 +39,9 @@ internal class MapPreferences : Preferences {
     /** Every double written through [put], in order. */
     val doublePuts: MutableList<Pair<DoubleNonPreferenceKey, Double>> = mutableListOf()
 
+    /** String values a test sets for preference keys. */
+    val strings: MutableMap<StringPreferenceKey, String> = mutableMapOf()
+
     /** Int values a test sets for preference keys. */
     val ints: MutableMap<IntPreferenceKey, Int> = mutableMapOf()
 
@@ -73,7 +76,7 @@ internal class MapPreferences : Preferences {
     override fun getIfExists(key: StringNonPreferenceKey): String = key.defaultValue
     override fun put(key: StringNonPreferenceKey, value: String) {}
     override fun observe(key: StringNonPreferenceKey): StateFlow<String> = MutableStateFlow(key.defaultValue)
-    override fun get(key: StringPreferenceKey): String = key.defaultValue
+    override fun get(key: StringPreferenceKey): String = strings[key] ?: key.defaultValue
     override fun get(key: StringComposedNonPreferenceKey, vararg arguments: Any): String = key.defaultValue
     override fun getIfExists(key: StringComposedNonPreferenceKey, vararg arguments: Any): String = key.defaultValue
     override fun put(key: StringComposedNonPreferenceKey, vararg arguments: Any, value: String) {}

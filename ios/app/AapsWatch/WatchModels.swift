@@ -121,6 +121,8 @@ struct WatchPreferences: Decodable {
     let insulinButtonIncrement2: Double
     let carbsButtonIncrement1: Int
     let carbsButtonIncrement2: Int
+    /// The AIMI ketone unit. Missing from an older phone, then mmol/L.
+    let ketoneUnitMgdl: Bool?
 }
 
 struct ConfirmLine: Decodable, Hashable {

@@ -102,7 +102,7 @@ class AimiDkaCoordinator(
         preferences.put(AimiDkaStringKey.KetoneEntry, "")
         val unit = ketoneUnit()
         val mmol = raw.replace(',', '.').toDoubleOrNull()?.let { unit.toMmol(it) }
-        if (mmol == null || !mmol.isFinite() || mmol < 0.0 || mmol > MAX_KETONE_MMOL) {
+        if (mmol == null || !isValidKetoneMmol(mmol)) {
             aapsLogger.warn(LTag.APS, "AIMI DKA: ketone entry ignored: '$raw'")
             notificationManager.post(
                 NotificationId.DKA_WATCH,
@@ -112,10 +112,7 @@ class AimiDkaCoordinator(
             )
             return
         }
-        preferences.put(AimiDkaDoubleStateKey.KetoneMmol, mmol)
-        preferences.put(AimiDkaLongStateKey.KetoneTimestamp, nowMs)
-        // Force a fresh alert for the new value.
-        preferences.put(AimiDkaIntStateKey.LastRisk, 0)
+        storeKetoneMmol(preferences, mmol, nowMs)
         aapsLogger.info(LTag.APS, "AIMI DKA: ketone value taken over")
     }
 
@@ -223,8 +220,4 @@ class AimiDkaCoordinator(
         else -> 120 * 60_000L
     }
 
-    private companion object {
-        /** About 83 mg/dL. Higher values are typing errors. */
-        const val MAX_KETONE_MMOL = 8.0
-    }
 }

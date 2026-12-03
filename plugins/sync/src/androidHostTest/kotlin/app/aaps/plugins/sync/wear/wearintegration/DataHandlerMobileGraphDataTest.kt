@@ -5,6 +5,7 @@ import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.time.T
 import app.aaps.core.interfaces.aps.AutosensDataStore
 import app.aaps.core.interfaces.aps.DkaStatus
+import app.aaps.core.interfaces.aps.KetoneInput
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.automation.Automation
 import app.aaps.core.interfaces.bolus.BatchExecutor
@@ -40,6 +41,7 @@ class DataHandlerMobileGraphDataTest : TestBaseWithProfile() {
     @Mock private lateinit var loop: Loop
     @Mock private lateinit var watchHandlerPlatform: WatchHandlerPlatform
     @Mock private lateinit var dkaStatus: DkaStatus
+    @Mock private lateinit var ketoneInput: KetoneInput
     @Mock private lateinit var processedDeviceStatusData: ProcessedDeviceStatusData
     @Mock private lateinit var receiverStatusStore: ReceiverStatusStore
     @Mock private lateinit var quickWizard: QuickWizard
@@ -64,7 +66,7 @@ class DataHandlerMobileGraphDataTest : TestBaseWithProfile() {
             loop, processedDeviceStatusData, receiverStatusStore, quickWizard, trendCalculator, dateUtil,
             constraintsChecker, activePlugin, commandQueue, fabricPrivacy, uiInteraction,
             persistenceLayer, importExportPrefs, decimalFormatter, pumpStatusProvider,
-            ch, runningModeGuard, masterActionExecutor, batchExecutor, wizardExecutor, dkaStatus
+            ch, runningModeGuard, masterActionExecutor, batchExecutor, wizardExecutor, dkaStatus, ketoneInput
         )
         sut.automation = automation
         whenever(iobCobCalculator.ads).thenReturn(ads)

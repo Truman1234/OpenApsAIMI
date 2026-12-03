@@ -26,6 +26,7 @@ import app.aaps.core.data.ui.ConfirmationRole
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.aps.DkaStatus
 import app.aaps.core.interfaces.aps.GlucoseStatus
+import app.aaps.core.interfaces.aps.KetoneInput
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.automation.Automation
 import app.aaps.core.interfaces.automation.AutomationEvent
@@ -191,6 +192,7 @@ class DataHandlerMobile(
     private val batchExecutor: BatchExecutor,
     private val wizardExecutor: WizardExecutor,
     private val dkaStatus: DkaStatus,
+    private val ketoneInput: KetoneInput,
 ) {
 
     @Inject lateinit var automation: Automation
@@ -343,6 +345,8 @@ class DataHandlerMobile(
             }
         }
         onControlEvent<EventData.ActionECarbsPreCheck> { handleECarbsPreCheck(it) }
+        onControlEvent<EventData.ActionKetonePreCheck> { handleKetonePreCheck(it) }
+        onControlEvent<EventData.ActionKetoneConfirmed> { handleKetoneConfirmed(it) }
         onControlEvent<EventData.ActionECarbsConfirmed> {
             // Commit the parked eCarbs through the relay (MASTER → local deliverECarbs; CLIENT → master records them).
             contacting() // CLIENT: show the spinner during the commit round-trip too (no-op on master).
@@ -949,6 +953,35 @@ class DataHandlerMobile(
         ) { EventData.ActionBolusConfirmed(it) }
     }
 
+    /**
+     * A ketone value from the watch: the phone checks it and shows its own confirmation. Nothing is
+     * stored before the watch sends [EventData.ActionKetoneConfirmed]. Not a treatment, so it does not
+     * go through the batch executor: it only feeds the AIMI DKA guard ([KetoneInput]).
+     */
+    internal fun handleKetonePreCheck(command: EventData.ActionKetonePreCheck) {
+        val line = ketoneInput.confirmationText(command.value, command.mgdl)
+        if (line == null) {
+            sendError(rh.gs(SyncStrings.wear_ketone_invalid))
+            return
+        }
+        sendToWear(
+            EventData.ConfirmAction(
+                title = rh.gs(SyncStrings.wear_ketones),
+                message = "",
+                returnCommand = EventData.ActionKetoneConfirmed(command.value, command.mgdl),
+                lines = listOf(
+                    EventData.ConfirmActionLine(ConfirmationRole.PRIMARY.name, line),
+                    EventData.ConfirmActionLine(ConfirmationRole.INFO.name, rh.gs(SyncStrings.wear_ketone_note)),
+                )
+            )
+        )
+    }
+
+    /** Checked again here: the confirmation must not be a way around the limit. */
+    internal fun handleKetoneConfirmed(command: EventData.ActionKetoneConfirmed) {
+        if (!ketoneInput.store(command.value, command.mgdl, dateUtil.now())) sendError(rh.gs(SyncStrings.wear_ketone_invalid))
+    }
+
     internal suspend fun handleECarbsPreCheck(command: EventData.ActionECarbsPreCheck) {
         sendBatchPreCheck(
             BatchAction.Bolus(
@@ -1353,7 +1386,8 @@ class DataHandlerMobile(
                 carbsButtonIncrement1 = preferences.get(IntKey.OverviewCarbsButtonIncrement1),
                 carbsButtonIncrement2 = preferences.get(IntKey.OverviewCarbsButtonIncrement2),
                 pushedWatchface = preferences.get(StringKey.WearPushedWatchface),
-                alertOverrideDnd = preferences.get(BooleanKey.AlertOverrideDoNotDisturb)
+                alertOverrideDnd = preferences.get(BooleanKey.AlertOverrideDoNotDisturb),
+                ketoneUnitMgdl = ketoneInput.unitMgdl
             )
         )
         // QuickWizard

@@ -392,6 +392,8 @@ existing `ActionECarbsPreCheck`; the phone confirms with its normal text, then `
 Built (2026-12-03), not yet tested on a watch: `CarbsView` in `ActionsView.swift`, between Bolus and
 Wizard. Grams 0 to the phone's max carbs, start -60 to +300 min in 15 min steps, duration 0 to 8 h,
 the same ranges as the Wear OS eCarbs screen. The phone side (`handleECarbsPreCheck`) was there.
+Tested on the watch (2026-12-03): 1 g, in 15 min, over 1 h was stored as 1 g at start + 15 min
+with a duration of 60 min, and no bolus.
 
 ### 6.4 Enter a ketone value
 
@@ -408,6 +410,17 @@ is typed into the AIMI setting `aimi_dka_ketone_entry` (`AimiDkaStringKey.Ketone
   through the preference key. Decide this when it is built.
 - The phone refuses values outside the range the settings field allows.
 
+
+Built (2026-12-03), not yet tested on a watch:
+- Owner's choice: the watch wheel uses the unit of the AIMI setting (his meter shows mg/dL). The
+  phone sends it in `EventData.Preferences.ketoneUnitMgdl`.
+- `ActionKetonePreCheck(value, mgdl)` and `ActionKetoneConfirmed(value, mgdl)`: each value carries
+  its unit, so a change of the setting in between cannot change what is stored.
+- `KetoneInput` in `core:interfaces`, implemented by `AimiKetoneInput` in `plugins:aps`: the same
+  storage and the same 0 to 8 mmol/L limit as the settings field (`storeKetoneMmol`,
+  `isValidKetoneMmol`, shared with `AimiDkaCoordinator.takeOverKetoneEntry`).
+- `DataHandlerMobile.handleKetonePreCheck` / `handleKetoneConfirmed`: needs Wear control, checks
+  again on Confirm. Not a treatment, so no batch executor and no Nightscout entry.
 ### 6.5 Smaller items (messages exist)
 
 - QuickWizard buttons (`ActionQuickWizardPreCheck`).
@@ -421,6 +434,17 @@ is typed into the AIMI setting `aimi_dka_ketone_entry` (`AimiDkaStringKey.Ketone
 - More complications (IOB/COB, a small chart). The existing ones are not tested on a real watch yet.
 - German texts for the watch's own strings (`String(localized:)`).
 - Siri and Shortcuts only to show values and to enter carbs. No bolus by Siri.
+
+### 6.7 Statistics page (asked for on 2026-12-03)
+
+A new page to swipe to, after the details page, with charts (Swift Charts):
+- TIR today and for 7 days as a coloured bar (low, in range, high), as in AAPS.
+- TDD of the last 7 days as a small bar chart, basal and bolus, with today and the average.
+- Mean glucose and CV, if there is room.
+
+The iPhone computes everything with the existing `TirCalculator` and `TddCalculator` and sends the
+numbers in a new message when the page is opened. Today the watch gets the TDD only as text
+(`ActionTddStatus`). Agreed by the owner; built after 6.4.
 
 ### Still not planned
 

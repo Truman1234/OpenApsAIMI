@@ -13,7 +13,7 @@ struct ActionsPage: View {
     private var controlOn: Bool { session.preferences?.wearControl ?? false }
 
     enum Action: String, Identifiable {
-        case bolus, carbs, wizard, aimiMode, tempTarget, runningMode
+        case bolus, carbs, wizard, ketones, aimiMode, tempTarget, runningMode
         var id: String { rawValue }
     }
 
@@ -22,6 +22,7 @@ struct ActionsPage: View {
             Button { open = .bolus } label: { Label("Bolus", systemImage: "drop.fill") }
             Button { open = .carbs } label: { Label("Carbs", systemImage: "carrot") }
             Button { open = .wizard } label: { Label("Wizard", systemImage: "fork.knife") }
+            Button { open = .ketones } label: { Label("Ketones", systemImage: "drop.triangle") }
             Button { open = .aimiMode } label: { Label("AIMI modes", systemImage: "sparkles") }
             Button { open = .tempTarget } label: { Label("Temp target", systemImage: "target") }
             Button { open = .runningMode } label: { Label("Running mode", systemImage: "arrow.triangle.2.circlepath") }
@@ -37,6 +38,7 @@ struct ActionsPage: View {
                 case .bolus: BolusView()
                 case .carbs: CarbsView()
                 case .wizard: WizardView()
+                case .ketones: KetonesView()
                 case .aimiMode: AimiModeView()
                 case .tempTarget: TempTargetView()
                 case .runningMode: RunningModeView()
@@ -172,6 +174,47 @@ private struct CarbsView: View {
 
     private func durationText(_ hours: Int) -> LocalizedStringKey {
         hours == 0 ? "All at once" : "Over \(hours) h"
+    }
+}
+
+// MARK: Ketones
+
+/// A blood ketone value for the AIMI DKA guard, in the unit set in the AIMI settings on the iPhone:
+/// 0 to 83 mg/dL in steps of 1, or 0.0 to 8.0 mmol/L in steps of 0.1. The same limit as the settings
+/// field. The phone shows the value in both units and stores it only on Confirm; it counts for 4 hours.
+private struct KetonesView: View {
+
+    @EnvironmentObject private var session: WatchSession
+    @Environment(\.dismiss) private var dismiss
+    /// mg/dL, or tenths of a mmol/L. Whole numbers, so the wheel has no rounding problems.
+    @State private var step = 0
+
+    private var mgdl: Bool { session.preferences?.ketoneUnitMgdl ?? false }
+    private var steps: [Int] { Array(0...(mgdl ? 83 : 80)) }
+    private var value: Double { mgdl ? Double(step) : Double(step) / 10 }
+
+    var body: some View {
+        Picker("Ketones", selection: $step) {
+            ForEach(steps, id: \.self) { Text(text($0)).tag($0) }
+        }
+        .pickerStyle(.wheel)
+        .labelsHidden()
+        .navigationTitle("Ketones")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button {
+                    session.ketones(value, mgdl: mgdl)
+                    dismiss()
+                } label: {
+                    Image(systemName: "checkmark")
+                }
+                .accessibilityLabel("Check on iPhone")
+            }
+        }
+    }
+
+    private func text(_ step: Int) -> String {
+        mgdl ? "\(step) mg/dL" : String(format: "%.1f mmol/L", Double(step) / 10)
     }
 }
 
