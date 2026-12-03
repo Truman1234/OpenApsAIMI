@@ -320,11 +320,11 @@ New way, the same as Wear OS:
   message, so a package is not lost while the iPhone is not reachable. Old packages are sent late,
   with their own time stamps.
 - **Phone, heart rate:** `DataHandlerMobile.handleHeartRateBatch` writes them already. New rule: while
-  the watch delivered heart rate in the last 15 minutes, the 4 hour Health read writes nothing, so
+  the watch delivered heart rate in the last 30 minutes, the 4 hour Health read writes nothing, so
   there are no two rows for the same minute.
 - **Phone, steps:** `StepService.ios` reads its own Health cache today, not the AAPS table. It must
   take the 5 minute values from the watch first, and use Health only when the watch sent nothing in
-  the last 15 minutes.
+  the last 30 minutes.
 - **Built (2026-12-02), not yet tested on a watch:**
     - Watch: `WatchHealth.swift`. Uses the bucket grid of `IosStepBuckets`. Per finished bucket one
       heart rate row (mean of the samples, none without samples) and six step rows, sent as a list
@@ -342,9 +342,11 @@ New way, the same as Wear OS:
       OS rows, which it already prefers to HealthKit rows.
     - Steps: `watchStepBuckets` builds the `StepService` buckets from the 5 minute rows (one lost
       package leaves no hole, because the 10 and 15 minute values give the buckets before).
-      `IosStepsLifecycle` uses them while the newest row is at most 15 minutes old, else HealthKit.
+      `IosStepsLifecycle` uses them while the newest row is at most 30 minutes old, else HealthKit.
     - Heart rate: `IosHeartRateSync` does not read HealthKit while the watch sent heart rate in the
-      last 15 minutes.
+      last 30 minutes. (First 15 minutes; the log of 2026-12-03 showed that watchOS wakes the
+      app only every 7 to 15 minutes, so the source switched back and forth. Also fixed then:
+      two triggers at the same time sent the same buckets twice.)
     - Glucose page: one line under IOB/COB with the newest heart rate (grey when older than 15
       minutes) and the steps of today, plus the steps of the last hour when they fit
       (`HealthLine`, values from `HealthDisplay`, read on the watch, not from the iPhone).

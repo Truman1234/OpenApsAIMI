@@ -136,7 +136,12 @@ internal class IosHeartRateSync(
         /** Same as Android, which writes its 5 minute sync interval as the row duration. */
         const val ROW_DURATION_MS = 5L * 60L * 1000L
 
-        /** The watch counts as delivering while its newest row is at most this old: three missed packages. */
-        const val WATCH_FRESH_MS = 15L * 60L * 1000L
+        /**
+         * The watch counts as delivering while its newest row is at most this old. watchOS wakes the
+         * watch app about every 7 to 15 minutes, not every 5, and a package only covers finished
+         * buckets, so the newest row is often 15 minutes old when it arrives. 15 minutes here made
+         * the source switch to HealthKit and back several times a night (log of 2026-12-03).
+         */
+        const val WATCH_FRESH_MS = 30L * 60L * 1000L
     }
 }
