@@ -78,6 +78,12 @@ final class WatchSession: NSObject, ObservableObject {
         send(Command.json("ActionECarbsPreCheck", ["carbs": carbs, "carbsTimeShift": startMinutes, "duration": durationHours]))
     }
 
+    /// A blood ketone value for the AIMI DKA guard, in mg/dL when `mgdl`, else in mmol/L. The phone
+    /// checks and confirms; nothing is stored before Confirm.
+    func ketones(_ value: Double, mgdl: Bool) {
+        send(Command.json("ActionKetonePreCheck", ["value": value, "mgdl": mgdl]))
+    }
+
     func wizard(carbs: Int, percentage: Int) {
         send(Command.json("ActionWizardPreCheck", ["carbs": carbs, "percentage": percentage]))
     }

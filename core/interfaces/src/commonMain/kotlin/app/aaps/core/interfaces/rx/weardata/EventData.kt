@@ -264,6 +264,18 @@ sealed class EventData : Event() {
     @Serializable
     data class ActionECarbsConfirmed(val bolusId: Long) : EventData()
 
+    /**
+     * A blood ketone value from the watch, for the AIMI DKA guard (`KetoneInput`). [value] is in mg/dL
+     * when [mgdl], else in mmol/L. The phone checks it and answers with a [ConfirmAction] whose return
+     * command is [ActionKetoneConfirmed] with the same value. Only the Apple Watch sends it today.
+     */
+    @Serializable
+    data class ActionKetonePreCheck(val value: Double, val mgdl: Boolean) : EventData()
+
+    /** The user confirmed the ketone value on the watch. The phone checks it again and stores it. */
+    @Serializable
+    data class ActionKetoneConfirmed(val value: Double, val mgdl: Boolean) : EventData()
+
     @Serializable
     data class ActionFillConfirmed(val insulin: Double) : EventData()
 
@@ -522,7 +534,12 @@ sealed class EventData : Event() {
          * is in Do Not Disturb, as on the phone. Defaulted to on, so a payload from a phone that predates the
          * field keeps the alarms as they were.
          */
-        val alertOverrideDnd: Boolean = true
+        val alertOverrideDnd: Boolean = true,
+        /**
+         * True when the user enters ketones in mg/dL (AIMI setting), false for mmol/L. The Apple Watch
+         * shows its ketone wheel in this unit. Defaulted, so older payloads still decode.
+         */
+        val ketoneUnitMgdl: Boolean = false
     ) : EventData()
 
     @Serializable

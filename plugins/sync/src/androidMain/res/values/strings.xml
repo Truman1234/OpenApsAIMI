@@ -205,6 +205,9 @@
     <string name="user_action_not_available">Selected User Action %1$s is no longer available, please refresh your tile</string>
     <string name="scene_not_available">Scene %1$s is no longer available, please refresh your tile</string>
     <string name="wear_remote_insulin_not_allowed_in_client">Remote insulin commands are disabled in client mode</string>
+    <string name="wear_ketones">Ketones</string>
+    <string name="wear_ketone_note">The DKA protection uses this value for 4 hours.</string>
+    <string name="wear_ketone_invalid">Ketone value not valid. Enter 0 to 8 mmol/L (0 to 83 mg/dL).</string>
     <string name="wear_phone_not_ready">The phone is still starting up or applying settings. Try again in a moment.</string>
     <string name="wear_control_disabled">Wear control is turned off in the Wear settings on the phone.</string>
     <string name="wear_action_tempt_unit_error">Different units used on watch and phone!</string>

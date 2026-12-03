@@ -10,6 +10,7 @@ import app.aaps.core.data.ui.ConfirmationLine
 import app.aaps.core.data.ui.ConfirmationRole
 import app.aaps.core.interfaces.aps.AutosensDataStore
 import app.aaps.core.interfaces.aps.DkaStatus
+import app.aaps.core.interfaces.aps.KetoneInput
 import app.aaps.core.interfaces.aps.DkaStatusSnapshot
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.automation.Automation
@@ -57,6 +58,7 @@ import org.mockito.kotlin.anyVararg
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -88,6 +90,7 @@ class DataHandlerMobileWearBolusTest : TestBaseWithProfile() {
     @Mock private lateinit var loop: Loop
     @Mock private lateinit var watchHandlerPlatform: WatchHandlerPlatform
     @Mock private lateinit var dkaStatus: DkaStatus
+    @Mock private lateinit var ketoneInput: KetoneInput
     @Mock private lateinit var processedDeviceStatusData: ProcessedDeviceStatusData
     @Mock private lateinit var receiverStatusStore: ReceiverStatusStore
     @Mock private lateinit var quickWizard: QuickWizard
@@ -111,7 +114,7 @@ class DataHandlerMobileWearBolusTest : TestBaseWithProfile() {
             loop, processedDeviceStatusData, receiverStatusStore, quickWizard, trendCalculator, dateUtil,
             constraintsChecker, activePlugin, commandQueue, fabricPrivacy, uiInteraction,
             persistenceLayer, importExportPrefs, decimalFormatter, pumpStatusProvider,
-            ch, runningModeGuard, masterActionExecutor, batchExecutor, wizardExecutor, dkaStatus
+            ch, runningModeGuard, masterActionExecutor, batchExecutor, wizardExecutor, dkaStatus, ketoneInput
         )
         sut.automation = automation
         // Confirm-title + error-title + client-reject string all go through the single-arg gs().
@@ -278,6 +281,27 @@ class DataHandlerMobileWearBolusTest : TestBaseWithProfile() {
         verifyBlocking(batchExecutor, never()) { prepare(any(), any(), any()) }
         assertThat(sent.returnCommand).isInstanceOf(EventData.Error::class.java)
     }
+    // --- Ketones (AIMI DKA guard, not a treatment) -------------------------------------------------------
+    @Test fun `a ketone value is confirmed by the phone and stored only on confirm`() {
+        whenever(ketoneInput.confirmationText(16.0, true)).thenReturn("Ketones: 16 mg/dL (1.5 mmol/L)")
+        val sent = capturedConfirm { sut.handleKetonePreCheck(EventData.ActionKetonePreCheck(16.0, mgdl = true)) }
+        verify(ketoneInput, never()).store(any(), any(), any())
+        assertThat(sent.returnCommand).isEqualTo(EventData.ActionKetoneConfirmed(16.0, mgdl = true))
+        assertThat(sent.lines.first().text).isEqualTo("Ketones: 16 mg/dL (1.5 mmol/L)")
+
+        doReturn(5_000L).whenever(dateUtil).now()
+        whenever(ketoneInput.store(16.0, true, 5_000L)).thenReturn(true)
+        sut.handleKetoneConfirmed(EventData.ActionKetoneConfirmed(16.0, mgdl = true))
+        verify(ketoneInput).store(16.0, true, 5_000L)
+    }
+
+    @Test fun `a ketone value out of range is refused before any confirmation`() {
+        whenever(ketoneInput.confirmationText(any(), any())).thenReturn(null)
+        val sent = capturedConfirm { sut.handleKetonePreCheck(EventData.ActionKetonePreCheck(9.0, mgdl = false)) }
+        assertThat(sent.returnCommand).isInstanceOf(EventData.Error::class.java)
+        verify(ketoneInput, never()).store(any(), any(), any())
+    }
+
     // --- AIMI modes (a note through the same prepare/confirm path) -----------------------------------------
     @Test fun `an AIMI meal mode relays a note with its keyword and duration and ships its bolusId`() = runTest {
         stubBatchPrepared(31L, lines = listOf(ConfirmationLine(ConfirmationRole.NORMAL, "Note: lunch")))

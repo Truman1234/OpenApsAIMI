@@ -26,6 +26,9 @@
     <string name="aimi_dka_ketone_unit_mgdl">mg/dL</string>
     <string name="aimi_dka_ketone_invalid">DKA protection: ketone value ignored. Please enter a number between 0 and 8 mmol/L (0 and 83 mg/dL).</string>
     <string name="aimi_dka_enter_ketones_action">Enter ketones</string>
+    <string name="aimi_dka_ketones">Ketones</string>
+    <string name="aimi_dka_ketone_value_mmol" comment="%1$s = ketone value with one decimal. Example: 0.8 mmol/L">%1$s mmol/L</string>
+    <string name="aimi_dka_ketone_value_mgdl" comment="%1$s = ketone value in mg/dL, %2$s = the same value in mmol/L. Example: 8 mg/dL (0.8 mmol/L)">%1$s mg/dL (%2$s mmol/L)</string>
     <string name="aimi_dka_floor_enabled_title">Semaglutide: minimum insulin (basal floor)</string>
     <string name="aimi_dka_floor_enabled_summary">Never let the loop deliver less than a percentage of your scheduled basal rate, unless glucose is low. Agree the value with your diabetes team.</string>
     <string name="aimi_dka_floor_percent_title">Minimum basal (% of scheduled basal)</string>
