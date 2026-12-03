@@ -45,6 +45,8 @@ fun AdaptivePreferenceList(
                 // Subscreens are handled by PreferenceContentExtensions as nested collapsible sections
                 // Not rendered here in the flat list
             }
+
+            is PreferenceInfoItem     -> item.content()
         }
     }
 }
