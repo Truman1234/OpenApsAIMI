@@ -89,6 +89,8 @@ private fun RenderPreferenceItems(
 ) {
     items.forEach { item ->
         when (item) {
+            is PreferenceInfoItem     -> item.content()
+
             is PreferenceKey          -> {
                 HighlightablePreference(preferenceKey = item.key) {
                     AdaptivePreferenceItem(

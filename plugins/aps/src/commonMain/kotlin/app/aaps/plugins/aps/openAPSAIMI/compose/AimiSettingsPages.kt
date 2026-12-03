@@ -120,21 +120,14 @@ private fun EndometriosisFlareNote() {
 private const val FLARE_NOTE_REFRESH_MS = 60_000L
 
 /**
- * The DKA protection page: the ketone value the DKA guard uses now, then the rows. There is no other
- * place on the phone that shows it, and a value from the watch is entered without the settings field.
- */
-@Composable
-internal fun AimiDkaPage(screen: PreferenceSubScreenDef, onBack: () -> Unit, highlightKey: String? = null) {
-    AimiPreferenceSubScreen(screen = screen, onBack = onBack, highlightKey = highlightKey, header = { KetoneLastValueNote() })
-}
-
-/**
  * "Last ketone value: 3 mg/dL at 19:25. Counts until 23:25." or "No ketone value in the last 4 hours."
- * Follows the stored value and the unit setting, and is checked again every minute, so it turns into
- * the second text when the value stops counting.
+ * A line of the DKA page, above the ketone entry field: there is no other place on the phone that
+ * shows the value, and a value from the watch is entered without the settings field. Follows the
+ * stored value and the unit setting, and is checked again every minute, so it turns into the second
+ * text when the value stops counting.
  */
 @Composable
-private fun KetoneLastValueNote() {
+internal fun KetoneLastValueNote() {
     val preferences = LocalPreferences.current
     val dateUtil = LocalDateUtil.current
     val mmol by remember { preferences.observe(AimiDkaDoubleStateKey.KetoneMmol) }.collectAsState()

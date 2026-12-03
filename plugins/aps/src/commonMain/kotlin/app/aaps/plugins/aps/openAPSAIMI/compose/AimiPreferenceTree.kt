@@ -14,6 +14,7 @@ import app.aaps.core.keys.interfaces.withCompose
 import app.aaps.core.keys.interfaces.withEntries
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.ComposeScreenContent
+import app.aaps.core.ui.compose.preference.PreferenceInfoItem
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.keys.ApsIntentKey
@@ -118,9 +119,6 @@ internal class AimiPreferenceTree(
         cards[screen.key]?.let { card ->
             return ComposeScreenContent { onBack -> AimiFeatureCardPage(card = card, screen = screen, onBack = onBack) }
         }
-        if (screen.key == DKA_KEY) {
-            return ComposeScreenContent { onBack -> AimiDkaPage(screen = screen, onBack = onBack) }
-        }
         if (screen.key == EXPERT_KEY) {
             return ComposeScreenContent { onBack ->
                 AimiExpertPage(
@@ -144,8 +142,6 @@ internal class AimiPreferenceTree(
         return ComposeScreenContent { onBack ->
             if (card != null) {
                 AimiFeatureCardPage(card = card, screen = entry.screen, onBack = onBack, highlightKey = entry.row.key)
-            } else if (entry.screen.key == DKA_KEY) {
-                AimiDkaPage(screen = entry.screen, onBack = onBack, highlightKey = entry.row.key)
             } else {
                 AimiPreferenceSubScreen(screen = entry.screen, onBack = onBack, highlightKey = entry.row.key)
             }
@@ -221,8 +217,7 @@ internal class AimiPreferenceTree(
                 AimiSettingsSectionId.DkaToggles,
                 AimiSettingsSectionId.DkaThresholds,
                 AimiSettingsSectionId.DkaContext,
-                AimiSettingsSectionId.DkaKetone,
-            ),
+            ) + PreferenceInfoItem(KETONE_LAST_VALUE_LINE) { KetoneLastValueNote() } + shown(AimiSettingsSectionId.DkaKetone),
         )
 
     /**
@@ -295,8 +290,15 @@ internal class AimiPreferenceTree(
         /** Key of the "User preferences" header, the only AIMI sub screen drawn inside the card. */
         const val USER_PREFERENCES_KEY: String = "aimi_user_preferences"
 
-        /** The DKA protection page. It has its own page, with the last ketone value on top. */
+        /**
+         * The DKA protection page. Also opened by key from a DKA notification
+         * (`ElementNavigation`), so the last ketone value is a line of the page itself, not a header
+         * of one renderer.
+         */
         const val DKA_KEY: String = "aimi_compose_dka"
+
+        /** The line above the ketone entry field with the value the DKA guard uses now. */
+        const val KETONE_LAST_VALUE_LINE: String = "aimi_dka_ketone_last_value"
 
         /** Key of the Expert area. */
         const val EXPERT_KEY: String = "aimi_compose_expert"
