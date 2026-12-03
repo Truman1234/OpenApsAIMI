@@ -72,7 +72,7 @@ class WatchStepBucketsTest {
     }
 
     @Test
-    fun `no package for 15 minutes means the watch does not deliver`() {
+    fun `no package for WATCH_FRESH_MS means the watch does not deliver`() {
         val lastKey = nowKey - 4
         val rows = listOf(row(lastKey, s5 = 30, s10 = 50, s15 = 60))
 

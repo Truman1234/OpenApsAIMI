@@ -74,6 +74,11 @@ actor WatchHealth {
     private let heartRate = HKQuantityType(.heartRate)
     private let steps = HKQuantityType(.stepCount)
     private var observerStarted = false
+    /// A run is going on. The actor lets another call in while a run waits for HealthKit, and both
+    /// read the same last sent bucket: the log of 2026-12-03 had every bucket up to four times.
+    private var running = false
+    /// A trigger came during a run: one more run after it, so nothing new waits for the next trigger.
+    private var runAgain = false
 
     // MARK: Bucket grid, the same as IosStepBuckets
 
@@ -142,8 +147,21 @@ actor WatchHealth {
     // MARK: Collect and send
 
     /// Sends every finished bucket that was not sent yet, and updates what the glucose page shows.
-    /// Safe to call often.
+    /// Safe to call often: only one run at a time.
     func collectAndSend() async {
+        if running {
+            runAgain = true
+            return
+        }
+        running = true
+        repeat {
+            runAgain = false
+            await collectOnce()
+        } while runAgain
+        running = false
+    }
+
+    private func collectOnce() async {
         guard HKHealthStore.isHealthDataAvailable() else { return }
         await refreshDisplay()
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
