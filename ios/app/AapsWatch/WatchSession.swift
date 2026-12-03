@@ -73,6 +73,11 @@ final class WatchSession: NSObject, ObservableObject {
         send(Command.json("ActionBolusPreCheck", ["insulin": insulin, "carbs": carbs]))
     }
 
+    /// Carbs without a bolus, now or later, at once or spread (eCarbs). The phone checks and confirms.
+    func carbs(_ carbs: Int, startMinutes: Int, durationHours: Int) {
+        send(Command.json("ActionECarbsPreCheck", ["carbs": carbs, "carbsTimeShift": startMinutes, "duration": durationHours]))
+    }
+
     func wizard(carbs: Int, percentage: Int) {
         send(Command.json("ActionWizardPreCheck", ["carbs": carbs, "percentage": percentage]))
     }

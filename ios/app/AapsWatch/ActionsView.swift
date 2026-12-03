@@ -13,13 +13,14 @@ struct ActionsPage: View {
     private var controlOn: Bool { session.preferences?.wearControl ?? false }
 
     enum Action: String, Identifiable {
-        case bolus, wizard, aimiMode, tempTarget, runningMode
+        case bolus, carbs, wizard, aimiMode, tempTarget, runningMode
         var id: String { rawValue }
     }
 
     var body: some View {
         List {
             Button { open = .bolus } label: { Label("Bolus", systemImage: "drop.fill") }
+            Button { open = .carbs } label: { Label("Carbs", systemImage: "carrot") }
             Button { open = .wizard } label: { Label("Wizard", systemImage: "fork.knife") }
             Button { open = .aimiMode } label: { Label("AIMI modes", systemImage: "sparkles") }
             Button { open = .tempTarget } label: { Label("Temp target", systemImage: "target") }
@@ -34,6 +35,7 @@ struct ActionsPage: View {
             NavigationStack {
                 switch action {
                 case .bolus: BolusView()
+                case .carbs: CarbsView()
                 case .wizard: WizardView()
                 case .aimiMode: AimiModeView()
                 case .tempTarget: TempTargetView()
@@ -113,6 +115,63 @@ private struct WizardView: View {
                 .accessibilityLabel("Calculate on iPhone")
             }
         }
+    }
+}
+
+// MARK: Carbs
+
+/// Carbs without a bolus, for example to treat a low, and spread carbs (eCarbs). The same choices as
+/// the Wear OS eCarbs screen: start -60 to +300 min in 15 min steps, duration 0 to 8 h (0 = all at the
+/// start). Sends `ActionECarbsPreCheck`; the phone checks the amount against its max carbs, answers
+/// with its own confirmation, and stores nothing before Confirm.
+private struct CarbsView: View {
+
+    @EnvironmentObject private var session: WatchSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var carbs = 0
+    @State private var startMinutes = 0
+    @State private var durationHours = 0
+
+    /// 0 to the phone's max carbs in steps of 1 g.
+    private var amounts: [Int] { Array(0...max(0, session.preferences?.maxCarbs ?? 100)) }
+    private let starts = Array(stride(from: -60, through: 300, by: 15))
+    private let durations = Array(0...8)
+
+    var body: some View {
+        List {
+            Picker("Carbs", selection: $carbs) {
+                ForEach(amounts, id: \.self) { Text("\($0) g").tag($0) }
+            }
+            .pickerStyle(.wheel)
+            .frame(height: 80)
+            Picker("Start", selection: $startMinutes) {
+                ForEach(starts, id: \.self) { Text(startText($0)).tag($0) }
+            }
+            Picker("Duration", selection: $durationHours) {
+                ForEach(durations, id: \.self) { Text(durationText($0)).tag($0) }
+            }
+        }
+        .navigationTitle("Carbs")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button {
+                    session.carbs(carbs, startMinutes: startMinutes, durationHours: durationHours)
+                    dismiss()
+                } label: {
+                    Image(systemName: "checkmark")
+                }
+                .accessibilityLabel("Check on iPhone")
+                .disabled(carbs <= 0)
+            }
+        }
+    }
+
+    private func startText(_ minutes: Int) -> LocalizedStringKey {
+        minutes == 0 ? "Now" : (minutes > 0 ? "In \(minutes) min" : "\(-minutes) min ago")
+    }
+
+    private func durationText(_ hours: Int) -> LocalizedStringKey {
+        hours == 0 ? "All at once" : "Over \(hours) h"
     }
 }
 
