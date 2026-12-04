@@ -485,6 +485,7 @@ internal object AimiSettingsScreens {
         fields(
             AimiSettingsSectionId.DoseLimits, AimiSettingsContentId.PreferencesDoseLimits, AimiSettingsLevel.SIMPLE,
             DoubleKey.OApsAIMIMaxSMB, DoubleKey.OApsAIMIHighBGMaxSMB, DoubleKey.OApsAIMIHighBg, IntKey.OApsAIMIManualBoostPercent,
+            DoubleKey.OApsAIMIRisingTargetFloorMgdl,
         ),
 
         // ---- Feature card: meals ----

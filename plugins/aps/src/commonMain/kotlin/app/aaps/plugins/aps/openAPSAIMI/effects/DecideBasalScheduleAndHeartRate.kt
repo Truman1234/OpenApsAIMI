@@ -52,6 +52,40 @@ internal interface AimiBasalScheduleCalls {
     fun recentSteps180(): Int
     fun setTargetBg(value: Float)
     fun targetBg(): Float
+
+    /**
+     * `DoubleKey.OApsAIMIRisingTargetFloorMgdl`. Read only on the rising branch, so a tick that does
+     * not lower its target does not read the key at all.
+     */
+    fun risingTargetFloorMgdl(): Double
+}
+
+/**
+ * Lowest target AIMI uses while glucose rises (predicted BG >= 120 and combined delta > 3).
+ *
+ * Built in: 110 mg/dL in honeymoon, otherwise 90 mg/dL from 0 to 11 h, from 15 to 19 h and from
+ * 22 h, and 70 mg/dL in the two meal windows left (12 to 14 h, 20 to 21 h). This is the rule the
+ * rising branch of [decideBasalSchedule] always had.
+ *
+ * [userFloorMgdl] is `DoubleKey.OApsAIMIRisingTargetFloorMgdl`. 0 (the default), a negative value or
+ * a value that is not finite keeps the built-in floor, so nothing changes for anyone who never set it.
+ * A positive value can only raise the floor, and it is capped at the profile target: a rising glucose
+ * must never get a target above the one the person set.
+ */
+internal fun aimiRisingTargetFloor(
+    hourOfDay: Int,
+    honeymoon: Boolean,
+    profileTargetMgdl: Double,
+    userFloorMgdl: Double,
+): Double {
+    val builtIn = when {
+        honeymoon -> 110.0
+        hourOfDay in 0..11 || hourOfDay in 15..19 || hourOfDay >= 22 -> 90.0
+        else -> 70.0
+    }
+    if (!userFloorMgdl.isFinite() || userFloorMgdl <= 0.0) return builtIn
+    val cap = if (profileTargetMgdl.isFinite()) profileTargetMgdl else builtIn
+    return max(builtIn, min(userFloorMgdl, cap))
 }
 
 /**
@@ -132,10 +166,7 @@ internal fun decideBasalSchedule(
         }
 
         !profile.temptargetSet && predictedBg >= 120 && combinedDelta > 3 -> {
-            var baseTarget = if (honeymoon) 110.0 else 70.0
-            if (calls.hourOfDay() in 0..11 || calls.hourOfDay() in 15..19 || calls.hourOfDay() >= 22) {
-                baseTarget = if (honeymoon) 110.0 else 90.0
-            }
+            val baseTarget = aimiRisingTargetFloor(calls.hourOfDay(), honeymoon, profile.target_bg, calls.risingTargetFloorMgdl())
             var hyperTarget = max(baseTarget, profile.target_bg - (bg - profile.target_bg) / 3).toInt()
             hyperTarget = (hyperTarget * min(circadianSensitivity, 1.0)).toInt()
             hyperTarget = max(hyperTarget, baseTarget.toInt())

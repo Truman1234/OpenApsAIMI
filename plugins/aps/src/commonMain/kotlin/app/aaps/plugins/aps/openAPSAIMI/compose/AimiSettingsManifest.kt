@@ -446,6 +446,8 @@ internal object AimiSettingsManifest {
         AimiSettingEntry(DoubleKey.OApsAIMINightGrowthMaxIobExtra, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.OApsAIMIActivityBasalCapFactor, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.OApsAIMIHighBg, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.MealCapture, AimiSettingsWriter.USER),
+        // A floor on AIMI's own lowered target while glucose rises: a safety limit the person sets.
+        AimiSettingEntry(DoubleKey.OApsAIMIRisingTargetFloorMgdl, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.Protection, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.OApsAIMIHyperEstablishedDevMgdl, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.MealCapture, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.OApsAIMIHyperDeepDevMgdl, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.MealCapture, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.OApsAIMIMaxMultiplier, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.Protection, AimiSettingsWriter.USER),
