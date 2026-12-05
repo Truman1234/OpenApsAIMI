@@ -40,6 +40,12 @@ final class WatchSession: NSObject, ObservableObject {
     @Published private(set) var preferences: WatchPreferences?
     @Published private(set) var runningModes: RunningModeList?
     @Published private(set) var bolusProgress: BolusProgress?
+    /// The numbers of the statistics page. Kept by iOS in the application context, so the last ones
+    /// show at once; new ones are asked for when the page opens (`requestStats`).
+    @Published private(set) var stats: StatsData?
+    private var lastStatsRequest = Date.distantPast
+    /// The phone walks 7 days of data for the statistics, so it is asked at most once a minute.
+    nonisolated private static let statsRequestInterval: TimeInterval = 60
     /// When the last bolus progress came. The phone sends progress only while the watch app is
     /// reachable, so the final 100 % can be lost; the progress screen then closes by itself.
     private var lastProgressAt = Date.distantPast
@@ -67,6 +73,14 @@ final class WatchSession: NSObject, ObservableObject {
         // Back from sleep: a progress screen whose messages stopped is closed at once.
         if bolusProgress != nil, Date().timeIntervalSince(lastProgressAt) >= Self.progressTimeout { bolusProgress = nil }
         send(Command.json("ActionResendData", ["from": "AppleWatch"]), expectsAnswer: false, showError: false)
+    }
+
+    /// Asks the phone for new statistics. Silent: the page shows the last numbers and their time.
+    func requestStats() {
+        guard Date().timeIntervalSince(lastStatsRequest) >= Self.statsRequestInterval else { return }
+        guard let session, session.activationState == .activated, session.isReachable else { return }
+        lastStatsRequest = Date()
+        send(Command.json("ActionStatsRequest", ["timeStamp": Command.nowMs]), expectsAnswer: false, showError: false)
     }
 
     func bolus(insulin: Double, carbs: Int) {
@@ -224,6 +238,8 @@ final class WatchSession: NSObject, ObservableObject {
             }
         case "Preferences":
             if let value = try? decoder.decode(WatchPreferences.self, from: data) { preferences = value }
+        case "StatsData":
+            if let value = try? decoder.decode(StatsData.self, from: data) { stats = value }
         case "RunningModeList":
             waitingSince = nil
             if let value = try? decoder.decode(RunningModeList.self, from: data) { runningModes = value }

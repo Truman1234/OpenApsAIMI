@@ -36,6 +36,16 @@ class AppleWatchLinkTest {
     }
 
     @Test
+    fun statisticsGoOutAsState() {
+        val stats = EventData.StatsData(timeStamp = 1L, lowMgdl = 70.0, highMgdl = 180.0)
+
+        link.toWatch(stats)
+
+        assertEquals(listOf("StatsData" to stats.serialize()), companion.states)
+        assertTrue(companion.live.isEmpty())
+    }
+
+    @Test
     fun aConfirmationGoesOutLive() {
         val confirm = EventData.ConfirmAction("Bolus", "1.00 U", returnCommand = null)
 
