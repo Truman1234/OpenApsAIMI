@@ -267,7 +267,16 @@ private struct DetailsPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 if !session.graph.isEmpty { GlucoseChart(entries: session.graph) }
                 if let status = session.status {
-                    row("Basal", status.currentBasal)
+                    if let tempBasal = status.tempBasalRate {
+                        // A temp basal runs: its rate and percent, and the profile rate under it, so the two
+                        // cannot be mixed up
+                        row("TBR", tempBasalText(tempBasal, profile: status.profileBasalRate))
+                        if let profile = status.profileBasalRate { row("Profile basal", unitsPerHour(profile)) }
+                    } else if let profile = status.profileBasalRate {
+                        row("Profile basal", unitsPerHour(profile))
+                    } else {
+                        row("Basal", status.currentBasal)
+                    }
                     if !status.tempTarget.isEmpty { row("Temp target", status.tempTarget) }
                     row("IOB", status.iobDetail.isEmpty ? status.iobSum : status.iobDetail)
                     row("COB", status.cob)
@@ -289,6 +298,16 @@ private struct DetailsPage: View {
             Spacer()
             Text(value).multilineTextAlignment(.trailing)
         }
+    }
+
+    /// "11.50 U/h · 520 %", or only the rate when the profile rate is unknown or 0.
+    private func tempBasalText(_ rate: Double, profile: Double?) -> String {
+        guard let profile, profile > 0 else { return unitsPerHour(rate) }
+        return String(localized: "\(unitsPerHour(rate)) · \(Int((rate / profile * 100).rounded())) %")
+    }
+
+    private func unitsPerHour(_ rate: Double) -> String {
+        String(localized: "\(rate.formatted(.number.precision(.fractionLength(2)))) U/h")
     }
 
     /// "3 mg/dL, 19:25", or "--" when there is no value in the last 4 hours.
