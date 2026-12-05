@@ -9,21 +9,31 @@ data class LiveActivitySettings(
     val showChart: Boolean,
     val showIobCob: Boolean,
     val showLoop: Boolean,
+    /** Today's time in range (3.9 to 10 mmol/L), from midnight. */
+    val showTir: Boolean = false,
+    /** Today's total insulin. */
+    val showTdd: Boolean = false,
+    /** The eventual glucose of the last loop run. */
+    val showEventual: Boolean = false,
+    /** The DKA risk of the AIMI guard, only while it is raised. */
+    val showDka: Boolean = false,
 )
 
 /**
  * The text sent to Swift: the widget state (`WidgetStateJson` in `:ui`) plus three flags,
- * `showChart`, `showIobCob` and `showLoop`. The Swift struct `AapsActivityAttributes.ContentState`
- * decodes all of it.
+ * `showChart`, `showIobCob` and `showLoop`, and `extras`, the [LiveActivityExtra] list the user
+ * switched on (left out when empty). The Swift struct `AapsActivityAttributes.ContentState` decodes
+ * all of it; `extras` is optional there, so the home widgets, which never send it, still decode.
  */
 object LiveActivityPayload {
 
-    fun encode(state: JsonObject, settings: LiveActivitySettings): String =
+    fun encode(state: JsonObject, settings: LiveActivitySettings, extras: List<LiveActivityExtra> = emptyList()): String =
         JsonObject(
-            state + mapOf(
-                "showChart" to JsonPrimitive(settings.showChart),
-                "showIobCob" to JsonPrimitive(settings.showIobCob),
-                "showLoop" to JsonPrimitive(settings.showLoop),
-            )
+            state + buildMap {
+                put("showChart", JsonPrimitive(settings.showChart))
+                put("showIobCob", JsonPrimitive(settings.showIobCob))
+                put("showLoop", JsonPrimitive(settings.showLoop))
+                if (extras.isNotEmpty()) put("extras", LiveActivityExtra.toJson(extras))
+            }
         ).toString()
 }

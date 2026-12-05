@@ -4,6 +4,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Widgets
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.plugin.PluginType
+import app.aaps.core.interfaces.aps.DkaStatus
+import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.configuration.appInitializedFlow
 import app.aaps.core.interfaces.db.PersistenceLayer
@@ -14,10 +16,12 @@ import app.aaps.core.interfaces.plugin.EnforcedState
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.plugin.PluginBaseWithPreferences
 import app.aaps.core.interfaces.plugin.PluginDescription
+import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.collectResilient
 import app.aaps.core.interfaces.rx.events.EventAPSCalculationFinished
+import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.widget.WidgetStateExport
 import app.aaps.core.keys.interfaces.Preferences
@@ -69,6 +73,10 @@ class LiveActivityPlugin(
     private val widgetStateExport: WidgetStateExport,
     private val dateUtil: DateUtil,
     private val config: Config,
+    private val tddCalculator: TddCalculator,
+    private val dkaStatus: DkaStatus,
+    private val loop: Loop,
+    private val profileUtil: ProfileUtil,
 ) : PluginBaseWithPreferences(
     pluginDescription = PluginDescription()
         .mainType(PluginType.SYNC)
@@ -93,6 +101,16 @@ class LiveActivityPlugin(
             settings = ::readSettings,
             nowMs = { dateUtil.now() },
             log = { aapsLogger.info(LTag.WIDGET, it) },
+            extras = LiveActivityExtrasBuilder(
+                persistenceLayer = persistenceLayer,
+                tddCalculator = tddCalculator,
+                dkaStatus = dkaStatus,
+                loop = loop,
+                profileUtil = profileUtil,
+                rh = rh,
+                nowMs = { dateUtil.now() },
+                log = { aapsLogger.info(LTag.WIDGET, it) },
+            )::build,
         ).also { publisher = it }
 
         preferences.observe(LiveActivityBooleanKey.LiveActivityEnabled)
@@ -101,7 +119,11 @@ class LiveActivityPlugin(
         for (key in listOf(
             LiveActivityBooleanKey.LiveActivityShowChart,
             LiveActivityBooleanKey.LiveActivityShowIobCob,
-            LiveActivityBooleanKey.LiveActivityShowLoop
+            LiveActivityBooleanKey.LiveActivityShowLoop,
+            LiveActivityBooleanKey.LiveActivityShowTir,
+            LiveActivityBooleanKey.LiveActivityShowTdd,
+            LiveActivityBooleanKey.LiveActivityShowEventual,
+            LiveActivityBooleanKey.LiveActivityShowDka,
         )) {
             preferences.observe(key)
                 .drop(1)
@@ -126,6 +148,10 @@ class LiveActivityPlugin(
         showChart = preferences.get(LiveActivityBooleanKey.LiveActivityShowChart),
         showIobCob = preferences.get(LiveActivityBooleanKey.LiveActivityShowIobCob),
         showLoop = preferences.get(LiveActivityBooleanKey.LiveActivityShowLoop),
+        showTir = preferences.get(LiveActivityBooleanKey.LiveActivityShowTir),
+        showTdd = preferences.get(LiveActivityBooleanKey.LiveActivityShowTdd),
+        showEventual = preferences.get(LiveActivityBooleanKey.LiveActivityShowEventual),
+        showDka = preferences.get(LiveActivityBooleanKey.LiveActivityShowDka),
     )
 
     override fun getPreferenceScreenContent() = PreferenceSubScreenDef(

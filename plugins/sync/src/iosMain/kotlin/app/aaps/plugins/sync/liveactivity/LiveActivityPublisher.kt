@@ -37,6 +37,8 @@ class LiveActivityPublisher(
     private val nowMs: () -> Long,
     private val log: (String) -> Unit,
     private val companion: () -> LiveActivityCompanion? = { LiveActivityRegistry.companion },
+    /** The extra values the user switched on ([LiveActivityExtrasBuilder]). Built fresh at each send. */
+    private val extras: suspend (LiveActivitySettings) -> List<LiveActivityExtra> = { emptyList() },
 ) {
 
     private val lock = Mutex()
@@ -120,7 +122,7 @@ class LiveActivityPublisher(
         }
         pending?.cancel()
         pending = null
-        bridge.update(LiveActivityPayload.encode(snapshot.json, current))
+        bridge.update(LiveActivityPayload.encode(snapshot.json, current, extras(current)))
         throttle.sent(now, snapshot.bgTimestamp)
     }
 

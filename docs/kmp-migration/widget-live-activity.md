@@ -198,6 +198,31 @@ state. Kotlin decides, Swift saves, the extension draws. No new module dependenc
 - The Xcode steps (App Group entitlement for both apps and the extensions, target membership of
   `AapsHomeWidget.swift`) are in `widget-live-activity-xcode-howto.md`, sections "The files" and 8.
 
+## Fork step W5/W6 as built (Truman1234, December 2026)
+
+More values on the Live Activity, each with its own switch in the Live Activity settings (all on by
+default): today's time in range, today's insulin (TDD), the eventual glucose of the last loop run, and
+the DKA risk of the AIMI guard.
+
+- `LiveActivityExtrasBuilder` (`:plugins:sync` iosMain, `liveactivity/LiveActivityExtras.kt`) builds
+  them at each send, after the widget state, and `LiveActivityPayload` adds them as `extras`: a list of
+  `{kind, label, text, level?}`, left out when empty. `:ui` and the Android widgets do not change.
+- TIR: readings from local midnight, 3.9 to 10 mmol/L with both edges included and readings under
+  39 mg/dL left out, the rules of the statistics screen and the watch statistics page. No reading, no
+  value. TDD: `TddCalculator.calculateToday()`, total or basal plus bolus.
+- Eventual glucose: from the last loop result (`APSResult.json()`, `eventualBG`), only from a full run
+  (not `stoppedEarly`) at most 15 min old (`DkaStatus.DEFAULT_MAX_AGE_MS`). A phone that does not run
+  the loop shows none.
+- DKA: `DkaStatus.current()`, shown only while raised (`WATCH`, `WARNING`, `CRITICAL`), first in the row,
+  coloured yellow, orange, red.
+- Swift: `ContentState.extras` is optional, so the home widget file, which never has it, still decodes.
+  The lock screen and the expanded Dynamic Island draw one row under the reading, **only while the
+  reading is fresh**: the values are as old as the reading, and an old eventual glucose or DKA risk must
+  never look current. The compact island and the watch Smart Stack do not change.
+- Each value that fails is left out and logged; the reading is never held up by them.
+- Tests: `LiveActivityExtrasTest` and one new case in `LiveActivityPublisherTest` (iosTest).
+- Texts: English in `values/strings.xml`; German comes with the translation step (W9).
+
 ## By hand in Xcode
 
 Add the Widget Extension target to both apps (AAPS and AAPS2), signing and profiles for each

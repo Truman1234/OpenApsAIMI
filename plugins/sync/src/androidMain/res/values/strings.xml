@@ -184,6 +184,22 @@
     <string name="live_activity_show_chart_summary">Glucose of the last 3 hours</string>
     <string name="live_activity_show_iob_cob">Show IOB and COB</string>
     <string name="live_activity_show_loop">Show last loop run</string>
+    <string name="live_activity_show_tir">Show time in range today</string>
+    <string name="live_activity_show_tir_summary">Share of today\'s readings from 3.9 to 10 mmol/L (70 to 180 mg/dL), from midnight</string>
+    <string name="live_activity_show_tdd">Show insulin today</string>
+    <string name="live_activity_show_tdd_summary">Total daily dose from midnight until now</string>
+    <string name="live_activity_show_eventual">Show eventual glucose</string>
+    <string name="live_activity_show_eventual_summary">Eventual glucose of the last loop run, hidden when the loop has not run for 15 minutes</string>
+    <string name="live_activity_show_dka">Show DKA risk</string>
+    <string name="live_activity_show_dka_summary">Only while the AIMI DKA guard sees a risk</string>
+    <string name="live_activity_tir_label" comment="Short label on the iPhone lock screen, before today's time in range">TIR</string>
+    <string name="live_activity_tdd_label" comment="Short label on the iPhone lock screen, before today's total insulin">TDD</string>
+    <string name="live_activity_eventual_label" comment="Short label on the iPhone lock screen, before the eventual glucose of the last loop run">Eventual</string>
+    <string name="live_activity_dka_label" comment="Short label on the iPhone lock screen, before the DKA risk level">DKA</string>
+    <string name="live_activity_percent" comment="A whole percentage on the iPhone lock screen. %1$d=percent">%1$d%%</string>
+    <string name="live_activity_dka_watch" comment="DKA risk level WATCH, one word on the lock screen">Watch</string>
+    <string name="live_activity_dka_warning" comment="DKA risk level WARNING, one word on the lock screen">Warning</string>
+    <string name="live_activity_dka_critical" comment="DKA risk level CRITICAL, one word on the lock screen">Critical</string>
     <string name="home_widgets">iPhone widgets</string>
     <string name="home_widgets_description">Shows glucose in widgets on the iPhone home screen and lock screen.</string>
     <string name="garmin_carbs_not_on_client" comment="%1$s=carbs with unit, example: 20 g. A client is a phone that follows and controls the main AAPS phone (the master).">The Garmin watch sent %1$s of carbs. This phone is a client, so they were not entered. Enter them in AAPS.</string>
