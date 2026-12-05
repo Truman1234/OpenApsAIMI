@@ -40,7 +40,7 @@ Die öffentliche Fassung enthält keine Gesundheitsdaten.
 
 ## 3. Prioritäten
 
-Entschieden am 04.12.2026: **zuerst die Watch- und Libre-Punkte, danach der Ausbau der Live Activity.**
+Entschieden am 04.12.2026: **zuerst die Watch- und Libre-Punkte, danach der Ausbau der Live Activity.** Geändert am 05.12.2026: Watch-Statistik (W-2) und Live-Activity-Inbetriebnahme (LA-W4) laufen parallel.
 
 Empfohlene Reihenfolge:
 1. W-1 Ketonwert auf der iPhone-DKA-Seite prüfen (nur Test).
@@ -51,7 +51,7 @@ Empfohlene Reihenfolge:
 6. L-3 Libre-Backfill Stufe 2.
 7. L-4 und L-5 Backfill Stufen 3 und 4.
 8. W-3 bis W-8 restliche Watch-Punkte.
-9. LA-W4 ff. Live Activity und Widgets.
+9. LA-W5 ff. Ausbau Live Activity und Widgets (LA-W4 läuft parallel, siehe 8.).
 10. I-1 ff. übrige iPhone-Punkte.
 
 ---
@@ -189,9 +189,9 @@ Liste im Repo: `_docs/ios_todo.md`.
 
 ## 8. To-dos Live Activities und Widgets (iOS)
 
-Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md` (W1 bis W3), Targets `AapsLiveActivity`/`AapsLiveActivity2`, Plugins `liveactivity/` und `homewidget/`. Erst nach den Watch- und Libre-Punkten.
+Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md` (W1 bis W3), Targets `AapsLiveActivity`/`AapsLiveActivity2`, Plugins `liveactivity/` und `homewidget/`. LA-W4 läuft parallel zur Watch-Statistik, der Ausbau ab LA-W5 nach den Watch- und Libre-Punkten.
 
-- **LA-W4 Inbetriebnahme:** In AAPS Konfiguration > Synchronisation > Live Activity > Einstellungen > „Show Live Activity“ einschalten (Standard aus); in iOS Einstellungen > AAPS > Live-Aktivitäten an. App bis zum nächsten BZ offen lassen. Widgets über die Widget-Galerie („AAPS“). Bei Problemen Signierung der Widget-Extension und App Group prüfen.
+- **LA-W4 Inbetriebnahme (in Arbeit, Prüfliste `_docs/live_activity_w4_pruefliste.md`):** In AAPS Konfiguration > Synchronisation > Live Activity > Einstellungen > „Show Live Activity“ einschalten (Standard aus); in iOS Einstellungen > AAPS > Live-Aktivitäten an. App bis zum nächsten BZ offen lassen. Widgets über die Widget-Galerie („AAPS“). Bei Problemen Signierung der Widget-Extension und App Group prüfen.
 - **LA-W5:** DKA-Stufe und Eventual BG in Live Activity und Widgets.
 - **LA-W6:** Felder der Live Activity frei wählbar (bis 4 Felder, Dynamic Island, Smart Stack).
 - **LA-W7:** Vorhersagelinien in der Kurve (ausgedünnt, Zustand unter 4 KB).
