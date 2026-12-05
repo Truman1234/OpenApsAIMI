@@ -818,4 +818,43 @@ sealed class EventData : Event() {
         /** The sensor refused the watch. [CgmWatchStatus.detail] says why. */
         REFUSED
     }
+
+    /**
+     * Wear -> Mobile: the watch opened its statistics page and asks for [StatsData]. It only reads, so
+     * it does not need the "Wear control" switch. Only the Apple Watch sends it today.
+     */
+    @Serializable
+    data class ActionStatsRequest(val timeStamp: Long) : EventData()
+
+    /**
+     * Mobile -> Wear: the numbers of the watch statistics page. The phone uses the same range
+     * ([lowMgdl] to [highMgdl], 3.9 to 10 mmol/L) and the same calculators as its own statistics
+     * screen, so the watch shows the same values.
+     *
+     * [today] is from midnight until now, [week] the 7 full days before today, like the TIR of the
+     * statistics screen. [tddDays] are the same 7 days, oldest first; [tddAverage] is their average.
+     * A part without data is null or empty.
+     */
+    @Serializable
+    data class StatsData(
+        val timeStamp: Long,
+        val lowMgdl: Double,
+        val highMgdl: Double,
+        val today: StatsGlucose? = null,
+        val week: StatsGlucose? = null,
+        val tddDays: List<StatsTdd> = emptyList(),
+        val tddToday: StatsTdd? = null,
+        val tddAverage: StatsTdd? = null
+    ) : EventData()
+
+    /**
+     * Glucose readings of one period in [StatsData]: how many were below, in and above the range, and
+     * their mean and standard deviation in mg/dL. Readings under 39 mg/dL are errors and not counted.
+     */
+    @Serializable
+    data class StatsGlucose(val below: Int, val inRange: Int, val above: Int, val meanMgdl: Double, val sdMgdl: Double)
+
+    /** The insulin of one day in [StatsData]. [date] is the day's midnight in ms. */
+    @Serializable
+    data class StatsTdd(val date: Long, val basal: Double, val bolus: Double, val total: Double)
 }

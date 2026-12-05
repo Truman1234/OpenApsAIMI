@@ -89,6 +89,8 @@ internal class AppleWatchLink(
             is EventData.QuickWizard,
             is EventData.UserAction,
             is EventData.SceneList,
+            // Kept, so the statistics page shows the last numbers at once while new ones are on the way
+            is EventData.StatsData,
             is EventData.ActiveSceneState                 -> AppleWatchDelivery.STATE
 
             is EventData.ActionSetCustomWatchface,

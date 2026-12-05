@@ -115,6 +115,51 @@ struct DeviceAge: Decodable {
     }
 }
 
+/// The numbers of the statistics page (Kotlin `EventData.StatsData`). The phone uses the range and
+/// the calculators of its own statistics screen. Glucose is in mg/dL; the watch converts it.
+/// `today` is from midnight until now, `week` the 7 full days before today.
+struct StatsData: Decodable {
+    let timeStamp: Int64
+    let lowMgdl: Double
+    let highMgdl: Double
+    let today: StatsGlucose?
+    let week: StatsGlucose?
+    /// Oldest first. Missing when the phone has no TDD.
+    let tddDays: [StatsTdd]?
+    let tddToday: StatsTdd?
+    let tddAverage: StatsTdd?
+
+    var date: Date { Date(timeIntervalSince1970: Double(timeStamp) / 1000) }
+}
+
+/// Readings of one period: how many were below, in and above the range, mean and SD in mg/dL.
+struct StatsGlucose: Decodable {
+    let below: Int
+    let inRange: Int
+    let above: Int
+    let meanMgdl: Double
+    let sdMgdl: Double
+
+    var count: Int { below + inRange + above }
+
+    /// Share of all readings, 0 to 100.
+    func percent(_ part: Int) -> Double { count > 0 ? Double(part) * 100 / Double(count) : 0 }
+
+    /// Coefficient of variation in %, as on the phone (SD / mean).
+    var cv: Double { meanMgdl > 0 ? sdMgdl / meanMgdl * 100 : 0 }
+}
+
+/// The insulin of one day. `date` is the day's midnight in ms.
+struct StatsTdd: Decodable, Identifiable {
+    let date: Int64
+    let basal: Double
+    let bolus: Double
+    let total: Double
+
+    var id: Int64 { date }
+    var day: Date { Date(timeIntervalSince1970: Double(date) / 1000) }
+}
+
 struct WatchPreferences: Decodable {
     let wearControl: Bool
     let unitsMgdl: Bool

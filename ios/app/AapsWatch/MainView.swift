@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// Four pages, swiped left and right: glucose, details, device ages, actions. The Digital Crown stays free for
+/// Five pages, swiped left and right: glucose, details, statistics, device ages, actions. The Digital Crown stays free for
 /// scrolling a page and for setting amounts. The layout follows the iAPS watch app (one glance page,
 /// then the rest); the code is our own.
 struct MainView: View {
@@ -13,6 +13,7 @@ struct MainView: View {
             TabView {
                 GlucosePage()
                 DetailsPage()
+                StatsPage()
                 DevicesPage()
                 ActionsPage()
             }
@@ -319,6 +320,185 @@ private struct GlucoseChart: View {
         .chartXAxis(.hidden)
         .frame(height: 70)
     }
+}
+
+// MARK: Statistics
+
+/// TIR, mean glucose and CV of today and of the last 7 days, and the insulin of the last 7 days.
+/// The phone calculates everything (`EventData.StatsData`), with the range and the calculators of its
+/// own statistics screen. The watch only draws.
+private struct StatsPage: View {
+
+    @EnvironmentObject private var session: WatchSession
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                if let stats = session.stats {
+                    TirSection(stats: stats, mgdl: mgdl)
+                    TddSection(stats: stats)
+                    Text("Updated \(stats.date.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Statistics").font(.headline)
+                    Text(session.reachable ? "Loading …" : "Waiting for the iPhone")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onAppear { session.requestStats() }
+    }
+
+    private var mgdl: Bool { session.preferences?.unitsMgdl ?? true }
+}
+
+/// Time in range as one coloured bar per period (low red, in range green, high yellow, like the
+/// glucose chart), with the mean and the CV under it.
+private struct TirSection: View {
+
+    let stats: StatsData
+    let mgdl: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Time in range \(rangeText)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            period("Today", stats.today)
+            period("7 days", stats.week)
+        }
+    }
+
+    private var rangeText: String { "\(glucoseText(stats.lowMgdl))–\(glucoseText(stats.highMgdl))" }
+
+    @ViewBuilder
+    private func period(_ title: LocalizedStringKey, _ glucose: StatsGlucose?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title).font(.footnote.bold())
+                Spacer()
+                if let glucose { Text(percentText(glucose.percent(glucose.inRange))).font(.footnote.bold()).foregroundStyle(.green) }
+            }
+            if let glucose {
+                TirBar(glucose: glucose)
+                HStack {
+                    Text("↓ \(percentText(glucose.percent(glucose.below)))").foregroundStyle(.red)
+                    Spacer()
+                    Text("↑ \(percentText(glucose.percent(glucose.above)))").foregroundStyle(.yellow)
+                }
+                .font(.caption2)
+                HStack {
+                    Text("Ø \(glucoseText(glucose.meanMgdl))")
+                    Spacer()
+                    Text("CV \(percentText(glucose.cv))")
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            } else {
+                Text("No data").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func glucoseText(_ mgdlValue: Double) -> String {
+        mgdl ? "\(Int(mgdlValue.rounded()))" : (mgdlValue / 18.01559).formatted(.number.precision(.fractionLength(1)))
+    }
+}
+
+private struct TirBar: View {
+
+    let glucose: StatsGlucose
+
+    var body: some View {
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                Rectangle().fill(.red).frame(width: geometry.size.width * glucose.percent(glucose.below) / 100)
+                Rectangle().fill(.green).frame(width: geometry.size.width * glucose.percent(glucose.inRange) / 100)
+                Rectangle().fill(.yellow).frame(width: geometry.size.width * glucose.percent(glucose.above) / 100)
+            }
+        }
+        .frame(height: 8)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+    }
+}
+
+/// The insulin of the last 7 days, basal and bolus stacked, with the 7 day average as a line.
+private struct TddSection: View {
+
+    let stats: StatsData
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Total daily dose").font(.caption2).foregroundStyle(.secondary)
+            let days = stats.tddDays ?? []
+            if days.isEmpty {
+                Text("No data").font(.caption2).foregroundStyle(.secondary)
+            } else {
+                Chart {
+                    ForEach(days) { day in
+                        BarMark(x: .value("Day", day.day, unit: .day), y: .value("Units", day.basal))
+                            .foregroundStyle(by: .value("Type", "Basal"))
+                        BarMark(x: .value("Day", day.day, unit: .day), y: .value("Units", day.bolus))
+                            .foregroundStyle(by: .value("Type", "Bolus"))
+                    }
+                    if let average = stats.tddAverage {
+                        RuleMark(y: .value("Average", average.total))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    }
+                }
+                .chartForegroundStyleScale(["Basal": Color.blue, "Bolus": Color.orange])
+                .chartLegend(.hidden)
+                .chartYAxis(.hidden)
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .day)) { _ in
+                        AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+                    }
+                }
+                .frame(height: 70)
+                HStack(spacing: 8) {
+                    Label("Basal", systemImage: "square.fill").foregroundStyle(.blue)
+                    Label("Bolus", systemImage: "square.fill").foregroundStyle(.orange)
+                }
+                .font(.caption2)
+                .labelStyle(.titleAndIcon)
+            }
+            HStack {
+                Text("Today").foregroundStyle(.secondary)
+                Spacer()
+                Text(unitsText(stats.tddToday))
+            }
+            .font(.footnote)
+            HStack {
+                Text("Ø 7 days").foregroundStyle(.secondary)
+                Spacer()
+                Text(unitsText(stats.tddAverage))
+            }
+            .font(.footnote)
+            if let today = stats.tddToday {
+                Text("Today: basal \(unitsText(today.basal)), bolus \(unitsText(today.bolus))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func unitsText(_ tdd: StatsTdd?) -> String {
+        guard let tdd else { return "--" }
+        return unitsText(tdd.total)
+    }
+
+    private func unitsText(_ units: Double) -> String {
+        String(localized: "\(units.formatted(.number.precision(.fractionLength(1)))) U")
+    }
+}
+
+/// "78 %" from 78.4.
+private func percentText(_ value: Double) -> String {
+    String(localized: "\(Int(value.rounded())) %")
 }
 
 // MARK: Helpers

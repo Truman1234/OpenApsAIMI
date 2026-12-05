@@ -451,6 +451,22 @@ The iPhone computes everything with the existing `TirCalculator` and `TddCalcula
 numbers in a new message when the page is opened. Today the watch gets the TDD only as text
 (`ActionTddStatus`). Agreed by the owner; built after 6.4.
 
+Built (2026-12-05), not yet tested on a watch:
+- New page between the details and the device ages (`StatsPage` in `MainView.swift`).
+- New messages at the end of `EventData`: `ActionStatsRequest` (watch asks, read only, no Wear
+  control needed) and `StatsData` with `StatsGlucose` and `StatsTdd` (phone answers).
+- `DataHandlerMobile.buildStatsData`: the range of the phone's statistics screen (3.9 to 10 mmol/L,
+  `Constants.STATS_RANGE_*`), today from midnight and the 7 full days before today, like the TIR
+  of that screen. TIR counts follow `TirCalculatorImpl`, mean and SD follow the AGP statistics
+  (`WatchStats`, tested in `WatchStatsTest`). TDD from `TddCalculator`: the 7 days, today and the
+  average, like the TDD tab.
+- `StatsData` goes into the application context (`AppleWatchDelivery.STATE`), so the page shows the
+  last numbers at once. The watch asks again when the page opens, at most once a minute.
+- The page: TIR as a coloured bar for today and 7 days (low red, in range green, high yellow, like
+  the glucose chart), mean and CV under it; TDD as a stacked bar chart (basal blue, bolus orange)
+  with the 7 day average as a dashed line, today and the average as numbers.
+- Wear OS never sends `ActionStatsRequest`, so it never gets `StatsData`.
+
 ### Still not planned
 
 - **Manual temp basal from the watch.** Same reasons as above: the loop overwrites it, and 0 % from
