@@ -37,6 +37,7 @@ Die öffentliche Fassung enthält keine Gesundheitsdaten.
 | `aimi-rising-target-floor` | Neue Einstellung Ziel-Untergrenze im Anstieg | nur lokal, Commit `e2a0341a79`, nicht gepusht, nicht gebaut |
 | `kmp-aimi-migration-study` (Fork) | Spiegel des Upstream | per Fast-Forward nachgezogen |
 | `claude/projektstatus-2026-12-04` | Diese Statusdatei | PR #2 |
+| `claude/watch-stats-page` | Watch-Statistik-Seite (W-2) | PR #4 in den Watch-Branch, offen |
 
 ## 3. Prioritäten
 
@@ -47,7 +48,7 @@ Empfohlene Reihenfolge:
 2. L-1 Libre-3-Nachtlog zu Korrektur D auswerten.
 3. T-1 Floor-Branch bauen, Wert setzen, Notiz setzen.
 4. T-2 Tuning-Vergleich am Sonntag 06.12., 9 Uhr.
-5. W-2 Watch-Statistik-Seite (6.7).
+5. W-2 Watch-Statistik-Seite (6.7): gebaut, PR #4, Test auf der Uhr offen.
 6. L-3 Libre-Backfill Stufe 2.
 7. L-4 und L-5 Backfill Stufen 3 und 4.
 8. W-3 bis W-8 restliche Watch-Punkte.
@@ -68,13 +69,14 @@ Grundsätze: watchOS 26 oder neuer, nur Target AAPS (nicht AAPS2), bei DKA `CRIT
 - Fertig, wenn: der Hinweis auf jedem Weg zur Seite (Menü, DKA-Mitteilung, Suche) erscheint.
 
 ### W-2 Statistik-Seite auf der Uhr (6.7)
-- Status: vereinbart am 03.12., nicht begonnen.
-- Inhalt: neue Seite nach der Detailseite, Swift Charts.
-  - TIR heute und 7 Tage als farbiger Balken (tief, im Bereich, hoch) wie in AAPS.
-  - TDD der letzten 7 Tage als kleines Balkendiagramm (Basal und Bolus), mit heute und Durchschnitt.
-  - Durchschnitts-BZ und CV, wenn Platz ist.
-- Technik: iPhone rechnet mit `TirCalculator` und `TddCalculator` und schickt die Zahlen in einer neuen Nachricht am Ende von `EventData`, wenn die Seite geöffnet wird. Heute kommt TDD nur als Text (`ActionTddStatus`).
-- Fertig, wenn: die Seite auf der echten Uhr lädt, Werte zu AAPS auf dem iPhone passen, und Android/Wear OS durch die neue Nachricht nicht bricht.
+- Status: gebaut am 05.12., PR #4 in den Watch-Branch (`9566b02e`). Noch nicht kompiliert (Cloud ohne Xcode/Android-SDK) und nicht auf der Uhr getestet.
+- Inhalt: neue dritte Seite (nach Details, vor Geräte-Alter).
+  - TIR heute und 7 Tage als farbiger Balken (tief rot, im Bereich grün, hoch gelb), dazu Prozent tief/hoch, Ø BZ und CV.
+  - TDD der letzten 7 Tage als Balkendiagramm (Basal blau, Bolus orange, gestapelt), Durchschnitt als gestrichelte Linie, heute und Ø als Zahl.
+- Technik: neue Nachrichten `ActionStatsRequest` (Uhr fragt, nur lesend, ohne Wear-Control) und `StatsData` am Ende von `EventData`. `DataHandlerMobile.buildStatsData` nimmt Bereich und Zeiträume der AAPS-Statistik (3,9 bis 10 mmol/L, heute ab Mitternacht, 7 volle Tage davor), TDD aus `TddCalculator`. `StatsData` liegt im Application Context, die Uhr zeigt also sofort die letzten Zahlen und fragt beim Öffnen neu (höchstens einmal pro Minute).
+- Dateien: `EventData.kt`, `DataHandlerMobile.kt`, `WatchStats.kt` (+ `WatchStatsTest`), `AppleWatchLink.kt` (+ Test), `MainView.swift`, `WatchModels.swift`, `WatchSession.swift`, `apple-watch-app.md`.
+- Zu tun: auf dem Mac bauen (Kotlin + Xcode), auf der Uhr prüfen, PR #4 mergen, danach Watch-Branch in den Arbeitsbranch mergen.
+- Fertig, wenn: die Seite auf der echten Uhr lädt, die Werte zur AAPS-Statistik auf dem iPhone passen (TIR-Tab 7 Tage, TDD-Tab), und Android/Wear OS unverändert bauen.
 
 ### W-3 Alarme in der offenen Watch-App (6.2 Rest)
 - Status: Bei gesperrtem iPhone leitet iOS die AAPS-Mitteilung weiter, auf echter Uhr getestet (Vibration, Snooze beendet den Alarm auch auf dem iPhone). Offen ist nur: Alarm anzeigen, solange die Watch-App offen ist (dann leitet iOS nicht weiter).
@@ -223,6 +225,7 @@ Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md`
 
 | Datum | Was | Commit/PR |
 |---|---|---|
+| 05.12. | Watch-Statistik-Seite gebaut (TIR, Ø BZ, CV, TDD 7 Tage), ungetestet | PR #4 |
 | 04.12. | Upstream 27.11. bis 03.12. eingemergt, 3 Overview-Konflikte gelöst, Builds OK | PR #1 |
 | 04.12. | AIMI: UAM-Modell an (10:03), Stack-Bremsen an (ca. 11:35) | Einstellungen |
 | 04.12. | Einstellung Ziel-Untergrenze im Anstieg committet (lokal) | `e2a0341a79` |
