@@ -37,7 +37,8 @@ Die öffentliche Fassung enthält keine Gesundheitsdaten.
 | `aimi-rising-target-floor` | Neue Einstellung Ziel-Untergrenze im Anstieg | nur lokal, Commit `e2a0341a79`, nicht gepusht, nicht gebaut |
 | `kmp-aimi-migration-study` (Fork) | Spiegel des Upstream | per Fast-Forward nachgezogen |
 | `claude/projektstatus-2026-12-04` | Diese Statusdatei | PR #2 |
-| `claude/watch-stats-page` | Watch-Statistik-Seite (W-2) | PR #4 in den Watch-Branch, offen |
+| `claude/watch-stats-page` | Watch-Statistik-Seite (W-2) | PR #4 in den Watch-Branch, per PR #7 in den Arbeitsbranch gemergt (05.12.) |
+| `claude/live-activity-w5-extras` | Live Activity TIR/TDD heute, Eventual BG, DKA (LA-W5/W6) | PR #6 am 05.12. in den Arbeitsbranch gemergt, ungebaut |
 
 ## 3. Prioritäten
 
@@ -48,7 +49,7 @@ Empfohlene Reihenfolge:
 2. L-1 Libre-3-Nachtlog zu Korrektur D auswerten.
 3. T-1 Floor-Branch bauen, Wert setzen, Notiz setzen.
 4. T-2 Tuning-Vergleich am Sonntag 06.12., 9 Uhr.
-5. W-2 Watch-Statistik-Seite (6.7): gebaut, PR #4, Test auf der Uhr offen.
+5. W-2 Watch-Statistik-Seite (6.7): gemergt (PR #4, PR #7), Build und Test auf der Uhr offen.
 6. L-3 Libre-Backfill Stufe 2.
 7. L-4 und L-5 Backfill Stufen 3 und 4.
 8. W-3 bis W-8 restliche Watch-Punkte.
@@ -69,13 +70,13 @@ Grundsätze: watchOS 26 oder neuer, nur Target AAPS (nicht AAPS2), bei DKA `CRIT
 - Fertig, wenn: der Hinweis auf jedem Weg zur Seite (Menü, DKA-Mitteilung, Suche) erscheint.
 
 ### W-2 Statistik-Seite auf der Uhr (6.7)
-- Status: gebaut am 05.12., PR #4 in den Watch-Branch (`9566b02e`). Noch nicht kompiliert (Cloud ohne Xcode/Android-SDK) und nicht auf der Uhr getestet.
+- Status: gebaut am 05.12., PR #4 am 05.12. in den Watch-Branch gemergt (`cc0ecf29d7`), per PR #7 auch im Arbeitsbranch (`2310b40d5b`). Noch nicht kompiliert (Cloud ohne Xcode/Android-SDK) und nicht auf der Uhr getestet.
 - Inhalt: neue dritte Seite (nach Details, vor Geräte-Alter).
   - TIR heute und 7 Tage als farbiger Balken (tief rot, im Bereich grün, hoch gelb), dazu Prozent tief/hoch, Ø BZ und CV.
   - TDD der letzten 7 Tage als Balkendiagramm (Basal blau, Bolus orange, gestapelt), Durchschnitt als gestrichelte Linie, heute und Ø als Zahl.
 - Technik: neue Nachrichten `ActionStatsRequest` (Uhr fragt, nur lesend, ohne Wear-Control) und `StatsData` am Ende von `EventData`. `DataHandlerMobile.buildStatsData` nimmt Bereich und Zeiträume der AAPS-Statistik (3,9 bis 10 mmol/L, heute ab Mitternacht, 7 volle Tage davor), TDD aus `TddCalculator`. `StatsData` liegt im Application Context, die Uhr zeigt also sofort die letzten Zahlen und fragt beim Öffnen neu (höchstens einmal pro Minute).
 - Dateien: `EventData.kt`, `DataHandlerMobile.kt`, `WatchStats.kt` (+ `WatchStatsTest`), `AppleWatchLink.kt` (+ Test), `MainView.swift`, `WatchModels.swift`, `WatchSession.swift`, `apple-watch-app.md`.
-- Zu tun: auf dem Mac bauen (Kotlin + Xcode), auf der Uhr prüfen, PR #4 mergen, danach Watch-Branch in den Arbeitsbranch mergen.
+- Zu tun: auf dem Mac bauen (Kotlin + Xcode), auf der Uhr prüfen.
 - Fertig, wenn: die Seite auf der echten Uhr lädt, die Werte zur AAPS-Statistik auf dem iPhone passen (TIR-Tab 7 Tage, TDD-Tab), und Android/Wear OS unverändert bauen.
 
 ### W-3 Alarme in der offenen Watch-App (6.2 Rest)
@@ -194,7 +195,7 @@ Liste im Repo: `_docs/ios_todo.md`.
 Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md` (W1 bis W3), Targets `AapsLiveActivity`/`AapsLiveActivity2`, Plugins `liveactivity/` und `homewidget/`. LA-W4 läuft parallel zur Watch-Statistik, der Ausbau ab LA-W5 nach den Watch- und Libre-Punkten.
 
 - **LA-W4 Inbetriebnahme (in Arbeit, Prüfliste `_docs/live_activity_w4_pruefliste.md`):** In AAPS Konfiguration > Synchronisation > Live Activity > Einstellungen > „Show Live Activity“ einschalten (Standard aus); in iOS Einstellungen > AAPS > Live-Aktivitäten an. App bis zum nächsten BZ offen lassen. Widgets über die Widget-Galerie („AAPS“). Bei Problemen Signierung der Widget-Extension und App Group prüfen.
-- **LA-W5:** DKA-Stufe und Eventual BG in Live Activity und Widgets.
+- **LA-W5:** DKA-Stufe und Eventual BG in Live Activity und Widgets. Für die Live Activity gebaut (mit TIR/TDD heute als Schalter), PR #6 am 05.12. gemergt, noch nicht kompiliert und nicht auf dem iPhone getestet. Widgets offen.
 - **LA-W6:** Felder der Live Activity frei wählbar (bis 4 Felder, Dynamic Island, Smart Stack).
 - **LA-W7:** Vorhersagelinien in der Kurve (ausgedünnt, Zustand unter 4 KB).
 - **LA-W8:** Widgets pro Instanz einstellbar (`AppIntentConfiguration`, „Widget bearbeiten“).
@@ -225,7 +226,9 @@ Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md`
 
 | Datum | Was | Commit/PR |
 |---|---|---|
-| 05.12. | Watch-Statistik-Seite gebaut (TIR, Ø BZ, CV, TDD 7 Tage), ungetestet | PR #4 |
+| 05.12. | Live Activity: TIR/TDD heute, Eventual BG, DKA (Schalter), gemergt, ungebaut | PR #6 |
+| 05.12. | Prüfliste LA-W4 gemergt; Live Activity läuft auf dem iPhone | PR #3 |
+| 05.12. | Watch-Statistik-Seite (TIR, Ø BZ, CV, TDD 7 Tage) in Watch- und Arbeitsbranch gemergt, ungebaut | PR #4, #7 |
 | 04.12. | Upstream 27.11. bis 03.12. eingemergt, 3 Overview-Konflikte gelöst, Builds OK | PR #1 |
 | 04.12. | AIMI: UAM-Modell an (10:03), Stack-Bremsen an (ca. 11:35) | Einstellungen |
 | 04.12. | Einstellung Ziel-Untergrenze im Anstieg committet (lokal) | `e2a0341a79` |
