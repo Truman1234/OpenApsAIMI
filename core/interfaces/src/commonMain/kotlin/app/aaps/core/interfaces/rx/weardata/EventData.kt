@@ -505,7 +505,12 @@ sealed class EventData : Event() {
         val sensorAge: DeviceAge? = null,
         val cannulaAge: DeviceAge? = null,
         val reservoirAge: DeviceAge? = null,
-        val batteryAge: DeviceAge? = null
+        val batteryAge: DeviceAge? = null,
+        // The temp basal that runs now as an absolute rate in U/h (a percent one is converted), and the profile
+        // basal rate now in U/h, so the watch can show both and the percent. tempBasalRate is null when no temp
+        // basal runs; both are null without a profile, or from an older sender.
+        val tempBasalRate: Double? = null,
+        val profileBasalRate: Double? = null
     ) : EventData(), EventDataSet
 
     /**

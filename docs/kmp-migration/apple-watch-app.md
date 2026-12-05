@@ -467,6 +467,12 @@ Built (2026-12-05), not yet tested on a watch:
   with the 7 day average as a dashed line, today and the average as numbers.
 - Wear OS never sends `ActionStatsRequest`, so it never gets `StatsData`.
 
+Basal line on the details page (asked for on 2026-12-05): the watch showed "Basal 11.50 U/h", which was
+the temp basal of the phone's loop, but read like the profile rate. `Status` now also carries
+`tempBasalRate` (absolute, a percent one converted) and `profileBasalRate`. While a temp basal runs the
+watch shows "TBR 11.50 U/h · 520 %" and "Profile basal 2.20 U/h" under it; otherwise only the profile
+rate. From an older phone it shows `currentBasal` as before.
+
 ### Still not planned
 
 - **Manual temp basal from the watch.** Same reasons as above: the loop overwrites it, and 0 % from

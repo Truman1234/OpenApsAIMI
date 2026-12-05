@@ -63,6 +63,10 @@ struct Status: Decodable {
     let cannulaAge: DeviceAge?
     let reservoirAge: DeviceAge?
     let batteryAge: DeviceAge?
+    /// The temp basal that runs now in U/h (a percent one already converted), nil when none runs.
+    let tempBasalRate: Double?
+    /// The profile basal rate now in U/h. Both are nil from an older phone.
+    let profileBasalRate: Double?
 
     /// The time of the last loop run, or nil when there was none.
     var lastLoop: Date? { openApsStatus > 0 ? Date(timeIntervalSince1970: Double(openApsStatus) / 1000) : nil }
