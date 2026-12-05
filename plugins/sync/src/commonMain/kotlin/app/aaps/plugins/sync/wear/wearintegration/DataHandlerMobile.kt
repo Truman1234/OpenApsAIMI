@@ -19,6 +19,7 @@ import app.aaps.core.data.model.TE
 import app.aaps.core.data.model.TDD
 import app.aaps.core.data.model.TT
 import app.aaps.core.data.model.TrendArrow
+import app.aaps.core.data.time.SystemTimeZone
 import app.aaps.core.data.time.T
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.data.ui.ConfirmationLine
@@ -82,12 +83,14 @@ import app.aaps.core.interfaces.scenes.SceneActions
 import app.aaps.core.interfaces.scenes.SceneAutomationApi
 import app.aaps.core.interfaces.scenes.SceneAutomationResult
 import app.aaps.core.interfaces.scenes.SceneChainResolver
+import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.tempTargets.ttDurationMinutes
 import app.aaps.core.interfaces.tempTargets.ttTargetMgdl
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.interfaces.utils.HardLimits
+import app.aaps.core.interfaces.utils.MidnightTime
 import app.aaps.core.interfaces.utils.TrendCalculator
 import app.aaps.core.interfaces.utils.fabric.FabricPrivacy
 import app.aaps.core.keys.BooleanKey
@@ -203,6 +206,7 @@ class DataHandlerMobile(
     @Inject lateinit var sensitivityOverview: SensitivityOverview
     @Inject lateinit var eatReminder: EatReminder
     @Inject lateinit var clientControlDispatcher: ClientControlActionDispatcher
+    @Inject lateinit var tddCalculator: TddCalculator
 
     // App lifetime: this is a @Singleton that subscribes in init and
     // never tears down. Dispatchers.IO because that is what the io scheduler gave these handlers, and
@@ -310,6 +314,7 @@ class DataHandlerMobile(
         onControlEvent<EventData.RunningModeSelected> { handleRunningModeSelected(it) }
         onControlEvent<EventData.RunningModeConfirmed> { handleRunningModeConfirmed(it) }
         onEvent<EventData.ActionTddStatus> { handleTddStatus() }
+        onEvent<EventData.ActionStatsRequest> { sendToWear(buildStatsData()) }
         onEvent<EventData.ActionProfileSwitchSendInitialData> { handleProfileSwitchSendInitialData() }
         onControlEvent<EventData.ActionProfileSwitchPreCheck> { handleProfileSwitchPreCheck(it) }
         onControlEvent<EventData.ActionProfileSwitchConfirmed> {
@@ -656,6 +661,37 @@ class DataHandlerMobile(
         } else {
             sendToWear(EventData.ConfirmAction(rh.gs(CoreUiStrings.tdd_short), generateTDDMessage(historyList, dummies), returnCommand = null))
         }
+    }
+
+    /**
+     * The numbers of the watch statistics page. The same range (3.9 to 10 mmol/L) and the same
+     * periods as the statistics screen of the phone: TIR, mean and CV of today and of the 7 full days
+     * before today, and the TDD of those 7 days from [TddCalculator], with today and the average.
+     * Only reads, so it needs no "Wear control".
+     */
+    internal suspend fun buildStatsData(): EventData.StatsData {
+        val lowMgdl = Constants.STATS_RANGE_LOW_MMOL * Constants.MMOLL_TO_MGDL
+        val highMgdl = Constants.STATS_RANGE_HIGH_MMOL * Constants.MMOLL_TO_MGDL
+        val zone = SystemTimeZone.current()
+        val now = dateUtil.now()
+        val todayStart = MidnightTime.before(now, zone)
+        val weekStart = MidnightTime.daysBack(now, 7, zone)
+        val readings = persistenceLayer.getBgReadingsDataFromTimeToTime(weekStart, now, true)
+        val (today, week) = readings.partition { it.timestamp >= todayStart }
+        val tdds = tddCalculator.calculate(7, allowMissingDays = true)
+        val tddDays = buildList {
+            if (tdds != null) for (i in 0 until tdds.size()) add(WatchStats.tdd(tdds.keyAt(i), tdds.valueAt(i)))
+        }.sortedBy { it.date }
+        return EventData.StatsData(
+            timeStamp = now,
+            lowMgdl = lowMgdl,
+            highMgdl = highMgdl,
+            today = WatchStats.glucose(today.map { it.value }, lowMgdl, highMgdl),
+            week = WatchStats.glucose(week.map { it.value }, lowMgdl, highMgdl),
+            tddDays = tddDays,
+            tddToday = tddCalculator.calculateToday()?.let { WatchStats.tdd(todayStart, it) },
+            tddAverage = tddCalculator.averageTDD(tdds)?.let { WatchStats.tdd(weekStart, it.data) }
+        )
     }
 
     private fun rejectIfAapsClient(): Boolean {
