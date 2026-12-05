@@ -41,6 +41,30 @@ enum class LiveActivityBooleanKey(
         defaultValue = true,
         title = SyncStrings.live_activity_show_loop,
     ),
+    LiveActivityShowTir(
+        key = "live_activity_show_tir",
+        defaultValue = true,
+        title = SyncStrings.live_activity_show_tir,
+        summary = SyncStrings.live_activity_show_tir_summary,
+    ),
+    LiveActivityShowTdd(
+        key = "live_activity_show_tdd",
+        defaultValue = true,
+        title = SyncStrings.live_activity_show_tdd,
+        summary = SyncStrings.live_activity_show_tdd_summary,
+    ),
+    LiveActivityShowEventual(
+        key = "live_activity_show_eventual",
+        defaultValue = true,
+        title = SyncStrings.live_activity_show_eventual,
+        summary = SyncStrings.live_activity_show_eventual_summary,
+    ),
+    LiveActivityShowDka(
+        key = "live_activity_show_dka",
+        defaultValue = true,
+        title = SyncStrings.live_activity_show_dka,
+        summary = SyncStrings.live_activity_show_dka_summary,
+    ),
     ;
 
     /** The rows only matter while the Live Activity is on. */

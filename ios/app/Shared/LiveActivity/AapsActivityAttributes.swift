@@ -62,6 +62,19 @@ struct AapsActivityAttributes {
         let showChart: Bool
         let showIobCob: Bool
         let showLoop: Bool
+        /// The extra values the user switched on (`LiveActivityExtra` in Kotlin): today's TIR and TDD,
+        /// the eventual glucose, the DKA risk. Nil when Kotlin sent none, and always in the home widget
+        /// file. Built at the same time as the reading, so they are shown only while it is fresh.
+        let extras: [Extra]?
+
+        struct Extra: Codable, Hashable {
+            /// `TIR`, `TDD`, `EVENTUAL` or `DKA`.
+            let kind: String
+            let label: String
+            let text: String
+            /// For `DKA` only: `WATCH`, `WARNING` or `CRITICAL`.
+            let level: String?
+        }
 
         var bgDate: Date? { bgTime.map { Date(timeIntervalSince1970: $0 / 1000) } }
         var lastLoopDate: Date? { lastLoopTime.map { Date(timeIntervalSince1970: $0 / 1000) } }

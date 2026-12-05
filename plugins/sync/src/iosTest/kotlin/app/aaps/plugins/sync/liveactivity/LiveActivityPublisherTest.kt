@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -78,6 +79,7 @@ class LiveActivityPublisherTest {
         var settings: LiveActivitySettings = LiveActivitySettings(enabled = true, showChart = true, showIobCob = true, showLoop = true),
         withCompanion: Boolean = true,
         initialized: Boolean = true,
+        extras: suspend (LiveActivitySettings) -> List<LiveActivityExtra> = { emptyList() },
     ) {
         val companion = FakeCompanion()
         val export = FakeExport(startBg)
@@ -91,10 +93,32 @@ class LiveActivityPublisherTest {
             nowMs = { scope.testScheduler.currentTime },
             log = { logs.add(it) },
             companion = { if (withCompanion) companion else null },
+            extras = extras,
         )
     }
 
     private fun lastJson(h: Harness): JsonObject = Json.parseToJsonElement(h.companion.updates.last()).jsonObject
+
+    /** The extras are built at each send, with the settings of that send, and travel in the payload. */
+    @Test
+    fun extrasAreBuiltWithTheCurrentSettingsAndSent() = runTest {
+        val seen = mutableListOf<LiveActivitySettings>()
+        val h = Harness(this, startBg = 1_000L, extras = { s ->
+            seen.add(s)
+            if (s.showTir) listOf(LiveActivityExtra(LiveActivityExtra.Kind.TIR, "TIR", "82%")) else emptyList()
+        })
+        h.settings = h.settings.copy(showTir = true)
+        h.publisher.start()
+        runCurrent()
+        assertEquals(1, seen.size)
+        assertTrue(seen.last().showTir)
+        assertEquals("82%", lastJson(h)["extras"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content)
+
+        h.settings = h.settings.copy(showTir = false)
+        h.publisher.onShowChanged()
+        runCurrent()
+        assertFalse("extras" in lastJson(h))
+    }
 
     @Test
     fun startHandsTheCallbackToSwiftAndSendsAtOnce() = runTest {

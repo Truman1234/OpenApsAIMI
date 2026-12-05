@@ -84,6 +84,9 @@ private struct LockScreenView: View {
                     Spacer(minLength: 8)
                     InfoColumn(state: state, stale: stale)
                 }
+                if !stale, let extras = state.extras, !extras.isEmpty {
+                    ExtrasRow(extras: extras)
+                }
                 if state.showChart && !state.chart.isEmpty {
                     MiniChart(state: state, stale: stale)
                         .frame(height: 44)
@@ -208,6 +211,44 @@ private struct LabeledValue: View {
     }
 }
 
+/// The extra values the user switched on, in one row: label grey, value white, the DKA risk in its
+/// colour. Only drawn while the reading is fresh (the caller checks): they are as old as the reading,
+/// and an old eventual glucose or DKA risk must never look current.
+private struct ExtrasRow: View {
+
+    let extras: [AapsActivityAttributes.ContentState.Extra]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(extras, id: \.kind) { extra in
+                HStack(spacing: 3) {
+                    if extra.kind == "DKA" {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Self.dkaColor(extra.level))
+                    }
+                    Text(extra.label).foregroundStyle(.secondary)
+                    Text(extra.text)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(extra.kind == "DKA" ? Self.dkaColor(extra.level) : Color.primary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    private static func dkaColor(_ level: String?) -> Color {
+        switch level {
+        case "CRITICAL": return .red
+        case "WARNING": return .orange
+        default: return .yellow
+        }
+    }
+}
+
 /// The expanded Dynamic Island: the same rows as the lock screen, then the chart.
 private struct DetailsView: View {
 
@@ -219,6 +260,9 @@ private struct DetailsView: View {
             HStack {
                 InfoColumn(state: state, stale: stale)
                 Spacer()
+            }
+            if !stale, let extras = state.extras, !extras.isEmpty {
+                ExtrasRow(extras: extras)
             }
             if state.showChart && !state.chart.isEmpty {
                 MiniChart(state: state, stale: stale)
