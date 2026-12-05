@@ -66,13 +66,18 @@ struct AapsActivityAttributes {
         /// the eventual glucose, the DKA risk. Nil when Kotlin sent none, and always in the home widget
         /// file. Built at the same time as the reading, so they are shown only while it is fresh.
         let extras: [Extra]?
+        /// The range the chart points are coloured against (the TIR range, 3.9 to 10 mmol/L), in mg/dL.
+        /// Nil in the home widget file and from older apps: the chart is then drawn without colours.
+        let chartLowMgdl: Double?
+        let chartHighMgdl: Double?
 
         struct Extra: Codable, Hashable {
             /// `TIR`, `TDD`, `EVENTUAL` or `DKA`.
             let kind: String
             let label: String
             let text: String
-            /// For `DKA` only: `WATCH`, `WARNING` or `CRITICAL`.
+            /// `DKA`: `WATCH`, `WARNING` or `CRITICAL`. `TIR`: `GOOD`, `FAIR` or `POOR`.
+            /// `EVENTUAL`: `LOW`, `IN_RANGE` or `HIGH`. Nil otherwise.
             let level: String?
         }
 

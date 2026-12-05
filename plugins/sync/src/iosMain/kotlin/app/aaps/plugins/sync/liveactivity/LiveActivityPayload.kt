@@ -22,7 +22,8 @@ data class LiveActivitySettings(
 /**
  * The text sent to Swift: the widget state (`WidgetStateJson` in `:ui`) plus three flags,
  * `showChart`, `showIobCob` and `showLoop`, and `extras`, the [LiveActivityExtra] list the user
- * switched on (left out when empty). The Swift struct `AapsActivityAttributes.ContentState` decodes
+ * switched on (left out when empty), and `chartLowMgdl`/`chartHighMgdl`, the range the chart points
+ * are coloured against (the TIR range). The Swift struct `AapsActivityAttributes.ContentState` decodes
  * all of it; `extras` is optional there, so the home widgets, which never send it, still decode.
  */
 object LiveActivityPayload {
@@ -34,6 +35,8 @@ object LiveActivityPayload {
                 put("showIobCob", JsonPrimitive(settings.showIobCob))
                 put("showLoop", JsonPrimitive(settings.showLoop))
                 if (extras.isNotEmpty()) put("extras", LiveActivityExtra.toJson(extras))
+                put("chartLowMgdl", JsonPrimitive(LiveActivityExtrasRules.TIR_LOW_MGDL))
+                put("chartHighMgdl", JsonPrimitive(LiveActivityExtrasRules.TIR_HIGH_MGDL))
             }
         ).toString()
 }

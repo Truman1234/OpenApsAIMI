@@ -24,8 +24,9 @@ import kotlin.math.roundToInt
  * One more value on the Live Activity, below the glucose: today's time in range, today's insulin,
  * the eventual glucose of the last loop run or the DKA risk of the AIMI guard.
  *
- * [label] and [text] are finished and translated. [level] is only set for [Kind.DKA] (the risk name,
- * `WATCH`, `WARNING` or `CRITICAL`), so Swift can colour it.
+ * [label] and [text] are finished and translated. [level] lets Swift colour the value: for [Kind.DKA]
+ * the risk name (`WATCH`, `WARNING`, `CRITICAL`), for [Kind.TIR] the grade ([LiveActivityExtrasRules.tirGrade]),
+ * for [Kind.EVENTUAL] the range against the TIR range (`LOW`, `IN_RANGE`, `HIGH`). Null for TDD.
  *
  * Swift shows these only while the reading is fresh. They were built at the same time as the
  * reading, so an old reading means old values; an old eventual glucose or DKA risk must never look
@@ -73,6 +74,23 @@ object LiveActivityExtrasRules {
         val valid = valuesMgdl.filter { it.isFinite() && it >= MIN_VALID_MGDL }
         if (valid.isEmpty()) return null
         return (valid.count { it in low..high } * 100.0 / valid.size).roundToInt()
+    }
+
+    /**
+     * The grade Swift colours today's TIR with: `GOOD` from 70 % (the consensus target), `FAIR` from
+     * 50 %, `POOR` below.
+     */
+    fun tirGrade(percent: Int): String = when {
+        percent >= 70 -> "GOOD"
+        percent >= 50 -> "FAIR"
+        else          -> "POOR"
+    }
+
+    /** Where the eventual glucose lies against the TIR range: `LOW`, `IN_RANGE` or `HIGH`. */
+    fun eventualRange(mgdl: Double, low: Double = TIR_LOW_MGDL, high: Double = TIR_HIGH_MGDL): String = when {
+        mgdl < low  -> "LOW"
+        mgdl > high -> "HIGH"
+        else        -> "IN_RANGE"
     }
 
     /** Today's total insulin. A zero total means "not stored", as in the phone's TDD lists. Null for none. */
@@ -127,7 +145,7 @@ class LiveActivityExtrasBuilder(
             val midnight = MidnightTime.before(now, SystemTimeZone.current())
             val values = persistenceLayer.getBgReadingsDataFromTimeToTime(midnight, now, true).map { it.value }
             LiveActivityExtrasRules.tirPercent(values)?.let {
-                out.add(LiveActivityExtra(LiveActivityExtra.Kind.TIR, rh.gs(SyncStrings.live_activity_tir_label), rh.gs(SyncStrings.live_activity_percent, it)))
+                out.add(LiveActivityExtra(LiveActivityExtra.Kind.TIR, rh.gs(SyncStrings.live_activity_tir_label), rh.gs(SyncStrings.live_activity_percent, it), LiveActivityExtrasRules.tirGrade(it)))
             }
         }
         if (settings.showTdd) part("TDD") {
@@ -140,7 +158,12 @@ class LiveActivityExtrasBuilder(
             val request = lastRun?.request
             val value = request?.json()?.get("eventualBG")?.jsonPrimitive?.doubleOrNull
             LiveActivityExtrasRules.eventualMgdl(value, lastRun?.lastAPSRun, request?.stoppedEarly ?: false, now)?.let {
-                out.add(LiveActivityExtra(LiveActivityExtra.Kind.EVENTUAL, rh.gs(SyncStrings.live_activity_eventual_label), profileUtil.fromMgdlToStringInUnits(it)))
+                out.add(
+                    LiveActivityExtra(
+                        LiveActivityExtra.Kind.EVENTUAL, rh.gs(SyncStrings.live_activity_eventual_label),
+                        profileUtil.fromMgdlToStringInUnits(it), LiveActivityExtrasRules.eventualRange(it)
+                    )
+                )
             }
         }
         return out

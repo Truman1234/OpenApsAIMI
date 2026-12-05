@@ -5,6 +5,7 @@ import app.aaps.core.interfaces.aps.DkaStatusSnapshot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -38,6 +39,30 @@ class LiveActivityExtrasTest {
         assertEquals(100, LiveActivityExtrasRules.tirPercent(listOf(38.0, 120.0, Double.NaN)))
         assertNull(LiveActivityExtrasRules.tirPercent(emptyList()))
         assertNull(LiveActivityExtrasRules.tirPercent(listOf(10.0, 38.9)))
+    }
+
+    @Test
+    fun tirGradeFollowsTheConsensusTarget() {
+        assertEquals("GOOD", LiveActivityExtrasRules.tirGrade(100))
+        assertEquals("GOOD", LiveActivityExtrasRules.tirGrade(70))
+        assertEquals("FAIR", LiveActivityExtrasRules.tirGrade(69))
+        assertEquals("FAIR", LiveActivityExtrasRules.tirGrade(50))
+        assertEquals("POOR", LiveActivityExtrasRules.tirGrade(49))
+    }
+
+    @Test
+    fun eventualRangeUsesTheTirRangeWithEdgesInRange() {
+        assertEquals("LOW", LiveActivityExtrasRules.eventualRange(39.0))
+        assertEquals("IN_RANGE", LiveActivityExtrasRules.eventualRange(LiveActivityExtrasRules.TIR_LOW_MGDL))
+        assertEquals("IN_RANGE", LiveActivityExtrasRules.eventualRange(LiveActivityExtrasRules.TIR_HIGH_MGDL))
+        assertEquals("HIGH", LiveActivityExtrasRules.eventualRange(250.0))
+    }
+
+    @Test
+    fun payloadCarriesTheChartRange() {
+        val json = Json.parseToJsonElement(LiveActivityPayload.encode(state(), settings)).jsonObject
+        assertEquals(LiveActivityExtrasRules.TIR_LOW_MGDL, json["chartLowMgdl"]!!.jsonPrimitive.double)
+        assertEquals(LiveActivityExtrasRules.TIR_HIGH_MGDL, json["chartHighMgdl"]!!.jsonPrimitive.double)
     }
 
     // ---- TDD ----
