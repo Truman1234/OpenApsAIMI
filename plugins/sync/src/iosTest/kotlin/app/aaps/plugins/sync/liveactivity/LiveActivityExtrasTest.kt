@@ -86,6 +86,8 @@ class LiveActivityExtrasTest {
         assertNull(LiveActivityExtrasRules.eventualMgdl(112.0, null, stoppedEarly = false, now = now))
         assertNull(LiveActivityExtrasRules.eventualMgdl(null, now, stoppedEarly = false, now = now))
         assertNull(LiveActivityExtrasRules.eventualMgdl(Double.NaN, now, stoppedEarly = false, now = now))
+        // A phone whose loop drives the virtual pump only shadows the real loop.
+        assertNull(LiveActivityExtrasRules.eventualMgdl(112.0, now - 5 * min, stoppedEarly = false, now = now, virtualPump = true))
         // A run "in the future" (clock moved back) is not trusted either.
         assertNull(LiveActivityExtrasRules.eventualMgdl(112.0, now + min, stoppedEarly = false, now = now))
     }

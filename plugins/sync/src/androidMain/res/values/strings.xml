@@ -189,7 +189,7 @@
     <string name="live_activity_show_tdd">Show insulin today</string>
     <string name="live_activity_show_tdd_summary">Total daily dose from midnight until now</string>
     <string name="live_activity_show_eventual">Show eventual glucose</string>
-    <string name="live_activity_show_eventual_summary">Eventual glucose of the last loop run, hidden when the loop has not run for 15 minutes</string>
+    <string name="live_activity_show_eventual_summary">Eventual glucose of the last loop run. Hidden when the loop has not run for 15 minutes or drives the virtual pump</string>
     <string name="live_activity_show_dka">Show DKA risk</string>
     <string name="live_activity_show_dka_summary">Only while the AIMI DKA guard sees a risk</string>
     <string name="live_activity_tir_label" comment="Short label on the iPhone lock screen, before today's time in range">TIR</string>

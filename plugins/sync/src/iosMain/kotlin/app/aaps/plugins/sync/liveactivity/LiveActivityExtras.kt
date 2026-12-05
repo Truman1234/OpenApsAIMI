@@ -8,6 +8,8 @@ import app.aaps.core.interfaces.aps.DkaStatus
 import app.aaps.core.interfaces.aps.DkaStatusSnapshot
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.db.PersistenceLayer
+import app.aaps.core.interfaces.plugin.ActivePlugin
+import app.aaps.core.interfaces.pump.VirtualPump
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.stats.TddCalculator
@@ -102,10 +104,13 @@ object LiveActivityExtrasRules {
 
     /**
      * The eventual glucose of the last loop run, or null when it must not be shown: no run, a run that
-     * stopped early (it calculated nothing), a run older than [MAX_LOOP_AGE_MS], or no real value.
+     * stopped early (it calculated nothing), a run older than [MAX_LOOP_AGE_MS], no real value, or a
+     * loop that drives the virtual pump. A phone that only mirrors the real loop (a second phone with
+     * the virtual pump) computes its own prediction from its own IOB; it is not the prediction of the
+     * loop that gives the insulin and must not look like it.
      */
-    fun eventualMgdl(value: Double?, lastRunMs: Long?, stoppedEarly: Boolean, now: Long): Double? {
-        if (value == null || lastRunMs == null || stoppedEarly) return null
+    fun eventualMgdl(value: Double?, lastRunMs: Long?, stoppedEarly: Boolean, now: Long, virtualPump: Boolean = false): Double? {
+        if (value == null || lastRunMs == null || stoppedEarly || virtualPump) return null
         if (now - lastRunMs !in 0..MAX_LOOP_AGE_MS) return null
         return value.takeIf { it.isFinite() && it >= MIN_VALID_MGDL }
     }
@@ -127,6 +132,7 @@ class LiveActivityExtrasBuilder(
     private val tddCalculator: TddCalculator,
     private val dkaStatus: DkaStatus,
     private val loop: Loop,
+    private val activePlugin: ActivePlugin,
     private val profileUtil: ProfileUtil,
     private val rh: TextResolver,
     private val nowMs: () -> Long,
@@ -157,7 +163,8 @@ class LiveActivityExtrasBuilder(
             val lastRun = loop.lastRun
             val request = lastRun?.request
             val value = request?.json()?.get("eventualBG")?.jsonPrimitive?.doubleOrNull
-            LiveActivityExtrasRules.eventualMgdl(value, lastRun?.lastAPSRun, request?.stoppedEarly ?: false, now)?.let {
+            val virtualPump = activePlugin.activePump.selectedActivePump() is VirtualPump
+            LiveActivityExtrasRules.eventualMgdl(value, lastRun?.lastAPSRun, request?.stoppedEarly ?: false, now, virtualPump)?.let {
                 out.add(
                     LiveActivityExtra(
                         LiveActivityExtra.Kind.EVENTUAL, rh.gs(SyncStrings.live_activity_eventual_label),
