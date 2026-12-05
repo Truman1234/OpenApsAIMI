@@ -5,6 +5,7 @@ import app.aaps.core.interfaces.aps.DkaStatusSnapshot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -40,6 +41,30 @@ class LiveActivityExtrasTest {
         assertNull(LiveActivityExtrasRules.tirPercent(listOf(10.0, 38.9)))
     }
 
+    @Test
+    fun tirGradeFollowsTheConsensusTarget() {
+        assertEquals("GOOD", LiveActivityExtrasRules.tirGrade(100))
+        assertEquals("GOOD", LiveActivityExtrasRules.tirGrade(70))
+        assertEquals("FAIR", LiveActivityExtrasRules.tirGrade(69))
+        assertEquals("FAIR", LiveActivityExtrasRules.tirGrade(50))
+        assertEquals("POOR", LiveActivityExtrasRules.tirGrade(49))
+    }
+
+    @Test
+    fun eventualRangeUsesTheTirRangeWithEdgesInRange() {
+        assertEquals("LOW", LiveActivityExtrasRules.eventualRange(39.0))
+        assertEquals("IN_RANGE", LiveActivityExtrasRules.eventualRange(LiveActivityExtrasRules.TIR_LOW_MGDL))
+        assertEquals("IN_RANGE", LiveActivityExtrasRules.eventualRange(LiveActivityExtrasRules.TIR_HIGH_MGDL))
+        assertEquals("HIGH", LiveActivityExtrasRules.eventualRange(250.0))
+    }
+
+    @Test
+    fun payloadCarriesTheChartRange() {
+        val json = Json.parseToJsonElement(LiveActivityPayload.encode(state(), settings)).jsonObject
+        assertEquals(LiveActivityExtrasRules.TIR_LOW_MGDL, json["chartLowMgdl"]!!.jsonPrimitive.double)
+        assertEquals(LiveActivityExtrasRules.TIR_HIGH_MGDL, json["chartHighMgdl"]!!.jsonPrimitive.double)
+    }
+
     // ---- TDD ----
 
     @Test
@@ -61,6 +86,8 @@ class LiveActivityExtrasTest {
         assertNull(LiveActivityExtrasRules.eventualMgdl(112.0, null, stoppedEarly = false, now = now))
         assertNull(LiveActivityExtrasRules.eventualMgdl(null, now, stoppedEarly = false, now = now))
         assertNull(LiveActivityExtrasRules.eventualMgdl(Double.NaN, now, stoppedEarly = false, now = now))
+        // A phone whose loop drives the virtual pump only shadows the real loop.
+        assertNull(LiveActivityExtrasRules.eventualMgdl(112.0, now - 5 * min, stoppedEarly = false, now = now, virtualPump = true))
         // A run "in the future" (clock moved back) is not trusted either.
         assertNull(LiveActivityExtrasRules.eventualMgdl(112.0, now + min, stoppedEarly = false, now = now))
     }

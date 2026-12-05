@@ -12,6 +12,7 @@ import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.notifications.NotificationManager
+import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.plugin.EnforcedState
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.plugin.PluginBaseWithPreferences
@@ -76,6 +77,7 @@ class LiveActivityPlugin(
     private val tddCalculator: TddCalculator,
     private val dkaStatus: DkaStatus,
     private val loop: Loop,
+    private val activePlugin: ActivePlugin,
     private val profileUtil: ProfileUtil,
 ) : PluginBaseWithPreferences(
     pluginDescription = PluginDescription()
@@ -106,6 +108,7 @@ class LiveActivityPlugin(
                 tddCalculator = tddCalculator,
                 dkaStatus = dkaStatus,
                 loop = loop,
+                activePlugin = activePlugin,
                 profileUtil = profileUtil,
                 rh = rh,
                 nowMs = { dateUtil.now() },

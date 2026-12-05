@@ -75,13 +75,13 @@ private struct LockScreenView: View {
             }
             .padding(8)
         default:
-            VStack(spacing: 6) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        GlucoseView(state: state, stale: stale, font: .largeTitle)
-                        DeltaAndAgeView(state: state, stale: stale, alignment: .leading)
-                    }
-                    Spacer(minLength: 8)
+            // iOS cuts the lock screen view at about 160 pt. The delta and the age sit beside the
+            // reading, not under it, so the larger reading and the taller chart still fit.
+            VStack(spacing: 4) {
+                HStack(alignment: .center, spacing: 8) {
+                    GlucoseView(state: state, stale: stale, font: .system(size: 48, weight: .bold, design: .rounded))
+                    DeltaAndAgeView(state: state, stale: stale, alignment: .leading)
+                    Spacer(minLength: 6)
                     InfoColumn(state: state, stale: stale)
                 }
                 if !stale, let extras = state.extras, !extras.isEmpty {
@@ -89,10 +89,11 @@ private struct LockScreenView: View {
                 }
                 if state.showChart && !state.chart.isEmpty {
                     MiniChart(state: state, stale: stale)
-                        .frame(height: 44)
+                        .frame(height: 54)
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
     }
 }
@@ -137,7 +138,9 @@ private struct DeltaAndAgeView: View {
     var body: some View {
         VStack(alignment: alignment, spacing: 1) {
             if !stale {
-                Text(state.deltaText).font(.subheadline)
+                Text(state.deltaText)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(state.colorClass(at: Date()).color)
             }
             AgeView(state: state)
                 .font(.caption)
@@ -170,8 +173,10 @@ private struct InfoColumn: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             if state.showIobCob {
-                LabeledValue(label: state.iobLabel, value: state.iobText, stale: stale)
-                LabeledValue(label: state.cobLabel, value: state.cobText, stale: stale)
+                LabeledValue(label: state.iobLabel, value: state.iobText, stale: stale,
+                             color: (state.iob ?? 0) > 0.001 ? .cyan : .primary)
+                LabeledValue(label: state.cobLabel, value: state.cobText, stale: stale,
+                             color: (state.cob ?? 0) > 0 ? .orange : .primary)
                 if !stale, let carbsReq = state.carbsReqText {
                     Text(carbsReq).font(.caption).foregroundStyle(.orange)
                 }
@@ -198,13 +203,15 @@ private struct LabeledValue: View {
     let label: String
     let value: String
     let stale: Bool
+    var color: Color = .primary
 
     var body: some View {
         HStack(spacing: 4) {
             Text(label).foregroundStyle(.secondary)
             Text(value)
                 .strikethrough(stale)
-                .foregroundStyle(stale ? Color.gray : Color.primary)
+                .fontWeight(.semibold)
+                .foregroundStyle(stale ? Color.gray : color)
         }
         .font(.caption)
         .lineLimit(1)
@@ -229,7 +236,7 @@ private struct ExtrasRow: View {
                     Text(extra.label).foregroundStyle(.secondary)
                     Text(extra.text)
                         .fontWeight(.semibold)
-                        .foregroundStyle(extra.kind == "DKA" ? Self.dkaColor(extra.level) : Color.primary)
+                        .foregroundStyle(Self.color(extra))
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -238,6 +245,29 @@ private struct ExtrasRow: View {
         .font(.caption)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
+    }
+
+    /// DKA by risk, TIR by Kotlin's grade (`GOOD`, `FAIR`, `POOR`), TDD blue, eventual by its range.
+    private static func color(_ extra: AapsActivityAttributes.ContentState.Extra) -> Color {
+        switch extra.kind {
+        case "DKA": return dkaColor(extra.level)
+        case "TIR":
+            switch extra.level {
+            case "GOOD": return .green
+            case "FAIR": return .yellow
+            case "POOR": return .red
+            default: return .primary
+            }
+        case "TDD": return .cyan
+        case "EVENTUAL":
+            switch extra.level {
+            case "LOW": return .red
+            case "HIGH": return .yellow
+            case "IN_RANGE": return .green
+            default: return .primary
+            }
+        default: return .primary
+        }
     }
 
     private static func dkaColor(_ level: String?) -> Color {
@@ -273,6 +303,8 @@ private struct DetailsView: View {
 }
 
 /// The readings of the last 3 hours. Real readings only (Kotlin leaves gaps empty).
+/// Each point has the colour of its range (low red, in range green, high yellow) against the range
+/// Kotlin sends (`chartLowMgdl`, `chartHighMgdl`), drawn as a faint green band. Grey when stale.
 private struct MiniChart: View {
 
     let state: AapsActivityAttributes.ContentState
@@ -283,16 +315,36 @@ private struct MiniChart: View {
             guard pair.count == 2 else { return nil }
             return (Date(timeIntervalSince1970: pair[0] / 1000), pair[1])
         }
-        Chart(points.indices, id: \.self) { index in
-            PointMark(
-                x: .value("time", points[index].0),
-                y: .value("glucose", points[index].1)
-            )
-            .symbolSize(12)
-            .foregroundStyle(stale ? Color.gray : Color.white.opacity(0.8))
+        let low = state.chartLowMgdl
+        let high = state.chartHighMgdl
+        Chart {
+            if let low, let high, let first = points.first?.0, let last = points.last?.0 {
+                RectangleMark(
+                    xStart: .value("from", first),
+                    xEnd: .value("to", last),
+                    yStart: .value("low", low),
+                    yEnd: .value("high", high)
+                )
+                .foregroundStyle(Color.green.opacity(stale ? 0.05 : 0.15))
+            }
+            ForEach(points.indices, id: \.self) { index in
+                PointMark(
+                    x: .value("time", points[index].0),
+                    y: .value("glucose", points[index].1)
+                )
+                .symbolSize(16)
+                .foregroundStyle(stale ? Color.gray : Self.color(points[index].1, low: low, high: high))
+            }
         }
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .accessibilityHidden(true)
+    }
+
+    private static func color(_ mgdl: Double, low: Double?, high: Double?) -> Color {
+        guard let low, let high else { return Color.white.opacity(0.85) }
+        if mgdl < low { return .red }
+        if mgdl > high { return .yellow }
+        return .green
     }
 }

@@ -8,6 +8,8 @@ import app.aaps.core.interfaces.aps.DkaStatus
 import app.aaps.core.interfaces.aps.DkaStatusSnapshot
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.db.PersistenceLayer
+import app.aaps.core.interfaces.plugin.ActivePlugin
+import app.aaps.core.interfaces.pump.VirtualPump
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.stats.TddCalculator
@@ -24,8 +26,9 @@ import kotlin.math.roundToInt
  * One more value on the Live Activity, below the glucose: today's time in range, today's insulin,
  * the eventual glucose of the last loop run or the DKA risk of the AIMI guard.
  *
- * [label] and [text] are finished and translated. [level] is only set for [Kind.DKA] (the risk name,
- * `WATCH`, `WARNING` or `CRITICAL`), so Swift can colour it.
+ * [label] and [text] are finished and translated. [level] lets Swift colour the value: for [Kind.DKA]
+ * the risk name (`WATCH`, `WARNING`, `CRITICAL`), for [Kind.TIR] the grade ([LiveActivityExtrasRules.tirGrade]),
+ * for [Kind.EVENTUAL] the range against the TIR range (`LOW`, `IN_RANGE`, `HIGH`). Null for TDD.
  *
  * Swift shows these only while the reading is fresh. They were built at the same time as the
  * reading, so an old reading means old values; an old eventual glucose or DKA risk must never look
@@ -75,6 +78,23 @@ object LiveActivityExtrasRules {
         return (valid.count { it in low..high } * 100.0 / valid.size).roundToInt()
     }
 
+    /**
+     * The grade Swift colours today's TIR with: `GOOD` from 70 % (the consensus target), `FAIR` from
+     * 50 %, `POOR` below.
+     */
+    fun tirGrade(percent: Int): String = when {
+        percent >= 70 -> "GOOD"
+        percent >= 50 -> "FAIR"
+        else          -> "POOR"
+    }
+
+    /** Where the eventual glucose lies against the TIR range: `LOW`, `IN_RANGE` or `HIGH`. */
+    fun eventualRange(mgdl: Double, low: Double = TIR_LOW_MGDL, high: Double = TIR_HIGH_MGDL): String = when {
+        mgdl < low  -> "LOW"
+        mgdl > high -> "HIGH"
+        else        -> "IN_RANGE"
+    }
+
     /** Today's total insulin. A zero total means "not stored", as in the phone's TDD lists. Null for none. */
     fun tddTotal(tdd: TDD?): Double? {
         tdd ?: return null
@@ -84,10 +104,13 @@ object LiveActivityExtrasRules {
 
     /**
      * The eventual glucose of the last loop run, or null when it must not be shown: no run, a run that
-     * stopped early (it calculated nothing), a run older than [MAX_LOOP_AGE_MS], or no real value.
+     * stopped early (it calculated nothing), a run older than [MAX_LOOP_AGE_MS], no real value, or a
+     * loop that drives the virtual pump. A phone that only mirrors the real loop (a second phone with
+     * the virtual pump) computes its own prediction from its own IOB; it is not the prediction of the
+     * loop that gives the insulin and must not look like it.
      */
-    fun eventualMgdl(value: Double?, lastRunMs: Long?, stoppedEarly: Boolean, now: Long): Double? {
-        if (value == null || lastRunMs == null || stoppedEarly) return null
+    fun eventualMgdl(value: Double?, lastRunMs: Long?, stoppedEarly: Boolean, now: Long, virtualPump: Boolean = false): Double? {
+        if (value == null || lastRunMs == null || stoppedEarly || virtualPump) return null
         if (now - lastRunMs !in 0..MAX_LOOP_AGE_MS) return null
         return value.takeIf { it.isFinite() && it >= MIN_VALID_MGDL }
     }
@@ -109,6 +132,7 @@ class LiveActivityExtrasBuilder(
     private val tddCalculator: TddCalculator,
     private val dkaStatus: DkaStatus,
     private val loop: Loop,
+    private val activePlugin: ActivePlugin,
     private val profileUtil: ProfileUtil,
     private val rh: TextResolver,
     private val nowMs: () -> Long,
@@ -127,7 +151,7 @@ class LiveActivityExtrasBuilder(
             val midnight = MidnightTime.before(now, SystemTimeZone.current())
             val values = persistenceLayer.getBgReadingsDataFromTimeToTime(midnight, now, true).map { it.value }
             LiveActivityExtrasRules.tirPercent(values)?.let {
-                out.add(LiveActivityExtra(LiveActivityExtra.Kind.TIR, rh.gs(SyncStrings.live_activity_tir_label), rh.gs(SyncStrings.live_activity_percent, it)))
+                out.add(LiveActivityExtra(LiveActivityExtra.Kind.TIR, rh.gs(SyncStrings.live_activity_tir_label), rh.gs(SyncStrings.live_activity_percent, it), LiveActivityExtrasRules.tirGrade(it)))
             }
         }
         if (settings.showTdd) part("TDD") {
@@ -139,8 +163,14 @@ class LiveActivityExtrasBuilder(
             val lastRun = loop.lastRun
             val request = lastRun?.request
             val value = request?.json()?.get("eventualBG")?.jsonPrimitive?.doubleOrNull
-            LiveActivityExtrasRules.eventualMgdl(value, lastRun?.lastAPSRun, request?.stoppedEarly ?: false, now)?.let {
-                out.add(LiveActivityExtra(LiveActivityExtra.Kind.EVENTUAL, rh.gs(SyncStrings.live_activity_eventual_label), profileUtil.fromMgdlToStringInUnits(it)))
+            val virtualPump = activePlugin.activePump.selectedActivePump() is VirtualPump
+            LiveActivityExtrasRules.eventualMgdl(value, lastRun?.lastAPSRun, request?.stoppedEarly ?: false, now, virtualPump)?.let {
+                out.add(
+                    LiveActivityExtra(
+                        LiveActivityExtra.Kind.EVENTUAL, rh.gs(SyncStrings.live_activity_eventual_label),
+                        profileUtil.fromMgdlToStringInUnits(it), LiveActivityExtrasRules.eventualRange(it)
+                    )
+                )
             }
         }
         return out
