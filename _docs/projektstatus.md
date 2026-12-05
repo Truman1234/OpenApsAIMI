@@ -1,49 +1,240 @@
 # Projektstatus OpenApsAIMI (Fork Truman1234)
 
-Stand: 04.12.2026. Diese Datei wird bei Projektfortschritt aktualisiert.
+Stand: 05.12.2026. Diese Datei wird bei jedem Projektfortschritt aktualisiert.
+Die öffentliche Fassung enthält keine Gesundheitsdaten.
 
-## Upstream und Branch
-- Upstream `MTR93600/OpenApsAIMI` wird täglich um 7:33 Uhr (Berlin) auf neue Commits geprüft.
-- PR #1 am 04.12.2026 gemergt: `kmp-aimi-migration-study_libre3_ios` steht auf dem Upstream-Stand vom 03.12.2026 (`d67c43d4b1`).
-- Android-Build (`./gradlew :app:assembleFullDebug`) und iOS-Build OK. Der neue Übersichts-Header zeigt den Loop-Modus nur einmal.
+## Inhalt
+1. Überblick
+2. Branches
+3. Prioritäten
+4. To-dos Apple Watch
+5. To-dos Libre 3 auf dem iPhone
+6. To-dos iPhone-App (sonstige)
+7. To-dos AIMI-Tuning
+8. To-dos Live Activities und Widgets (iOS)
+9. Offene Entscheidungen
+10. Später und Backlog
+11. Zuletzt erledigt
+12. Quellen
 
-## AIMI-Tuning
-- 04.12.2026 10:03: UAM-Modell aktiv.
-- 04.12.2026 ca. 11:35: Stack-Bremsen aktiv (`OApsAIMIBasalStackTerminalCap`, `OApsAIMIPkpdStackAwareGuardB`).
-- Neue Einstellung `OApsAIMIRisingTargetFloorMgdl` (Ziel-Untergrenze im Anstieg): Commit `e2a0341a79` auf lokalem Branch `aimi-rising-target-floor`, noch nicht gepusht und nicht gebaut. Nach dem Build Wert 100 setzen.
-- Vergleich vorher/nachher: Sonntag 06.12.2026, 9 Uhr.
+---
 
-## Offen: Apple Watch
-- Test: letzter Ketonwert auf der iPhone-DKA-Seite (auf der Uhr bestätigt).
-- Als Nächstes: 6.7 Statistik-Seite (TIR heute/7 Tage, TDD 7 Tage als Balken, Durchschnitt, CV).
-- 6.2 Alarme in der Watch-App, solange sie offen ist.
-- 6.5 QuickWizard, Profilwechsel mit Prozent, Szenen/User Actions, TDD- und Loop-Details, Bolus/KH-Markierungen im Diagramm.
-- 6.6 weitere Complications (IOB/COB, Mini-Diagramm), deutsche Texte, Siri/Kurzbefehle (Anzeige, KH). Vorhandene Complications auf echter Uhr noch ungetestet.
-- 6.1 Puls/Schritte laufen; Weck-Intervall real eher 7 bis 15 statt 5 Minuten.
-- Zum Schluss: Watch-Branch zurückführen.
+## 1. Überblick
 
-## Offen: iPhone
-- Libre 3: Nacht-Log zu Korrektur D (verworfene Verbindung nach dem Aufwachen) auswerten.
-- Libre 3 Backfill Stufen 2 bis 4 bauen (Stufe 1 läuft; `_docs/libre3_backfill_plan.md` noch „plan only“).
-- Vollbild-Alarme nur im Log (Ton geht).
-- Nightscout-Client: kein Timeout/Retry, wenn die Abo-Antwort ausbleibt.
-- Kopplungs-PIN nicht vor Screenshots geschützt.
-- Noch nicht gebaut: Ordnerauswahl für Exporte, QuickWizard auf dem iPhone, allgemeine Mitteilungsknöpfe.
-- Entscheidungen offen: Critical-Alerts-Berechtigung, Roaming, Schlüssel in der Secure Enclave.
+| Bereich | Stand |
+|---|---|
+| Upstream | `MTR93600/OpenApsAIMI`, Branch `kmp-aimi-migration-study`. Täglicher Check um 7:33 Uhr (Berlin), nur lesend. |
+| Arbeitsbranch | `kmp-aimi-migration-study_libre3_ios`, Stand nach PR #1: Upstream vom 03.12.2026 (`d67c43d4b1`). |
+| Builds | Android `./gradlew :app:assembleFullDebug` OK, iOS (Xcode, Target AAPS) OK, am 04.12.2026. |
+| Checkouts auf dem Mac | `kmp` (Android Studio) und `OpenAPSAIMI` (Xcode). Beide haben den Remote `upstream`. |
 
-## Geplant: Live Activities und Widgets (iOS)
-- Live Activity (Sperrbildschirm, Dynamic Island, Smart Stack) und Home-/Sperrbildschirm-Widgets sind seit Upstream 14.11.2026 vorhanden (`docs/kmp-migration/widget-live-activity.md`, W1 bis W3).
-- Konzept vom 04.12.2026 für den Ausbau nach Vorbild iAPS (nur Ideen, kein Code übernommen):
-  - W4 Bestand auf dem iPhone in Betrieb nehmen und prüfen.
-  - W5 DKA-Stufe und Eventual BG in Live Activity und Widgets.
-  - W6 Feldauswahl der Live Activity (bis 4 Felder, Dynamic Island, Smart Stack).
-  - W7 Vorhersagelinien in der Kurve (ausgedünnt, Zustand unter 4 KB).
-  - W8 Widgets pro Instanz konfigurierbar (`AppIntentConfiguration`).
-  - W9 Feinschliff (deutsche Texte, Neustart-Button, Hinweis bei abgelaufener Activity).
-- Keine Therapieaktionen aus Widget oder Live Activity. Kein Push-Server.
-- Offen: Reihenfolge gegenüber den übrigen iPhone-/Watch-Punkten.
+## 2. Branches
 
-## Empfohlene Reihenfolge
-1. Ketonwert auf dem iPhone testen, Libre-Nacht-Log auswerten.
-2. Floor-Branch bauen und Wert setzen.
-3. Watch-Statistik-Seite, danach Libre-Backfill Stufe 2.
+| Branch | Zweck | Stand |
+|---|---|---|
+| `kmp-aimi-migration-study_libre3_ios` | Hauptarbeitsbranch (Libre 3 iOS, Watch gemergt) | Upstream 03.12. eingemergt (PR #1) |
+| `kmp-aimi-migration-study_xdrip4ios_bgsource_watch` | Watch-App, bleibt eigenständig bis die App fertig ist | `425569d0b4`, in den Arbeitsbranch gemergt (`67a6570ce5`) |
+| `aimi-rising-target-floor` | Neue Einstellung Ziel-Untergrenze im Anstieg | nur lokal, Commit `e2a0341a79`, nicht gepusht, nicht gebaut |
+| `kmp-aimi-migration-study` (Fork) | Spiegel des Upstream | per Fast-Forward nachgezogen |
+| `claude/projektstatus-2026-12-04` | Diese Statusdatei | PR #2 |
+
+## 3. Prioritäten
+
+Entschieden am 04.12.2026: **zuerst die Watch- und Libre-Punkte, danach der Ausbau der Live Activity.**
+
+Empfohlene Reihenfolge:
+1. W-1 Ketonwert auf der iPhone-DKA-Seite prüfen (nur Test).
+2. L-1 Libre-3-Nachtlog zu Korrektur D auswerten.
+3. T-1 Floor-Branch bauen, Wert setzen, Notiz setzen.
+4. T-2 Tuning-Vergleich am Sonntag 06.12., 9 Uhr.
+5. W-2 Watch-Statistik-Seite (6.7).
+6. L-3 Libre-Backfill Stufe 2.
+7. L-4 und L-5 Backfill Stufen 3 und 4.
+8. W-3 bis W-8 restliche Watch-Punkte.
+9. LA-W4 ff. Live Activity und Widgets.
+10. I-1 ff. übrige iPhone-Punkte.
+
+---
+
+## 4. To-dos Apple Watch
+
+Plan im Repo: `docs/kmp-migration/apple-watch-app.md` (Phase 6) und `docs/kmp-migration/apple-watch-complications.md`.
+Grundsätze: watchOS 26 oder neuer, nur Target AAPS (nicht AAPS2), bei DKA `CRITICAL` entscheidet das iPhone, keine manuelle Temp-Basalrate und kein Bolus per Siri von der Uhr.
+
+### W-1 Ketonwert auf der iPhone-DKA-Seite testen (6.4)
+- Status: gebaut und gemergt (`67a6570ce5`). Auf der Uhr bestätigt, auf dem iPhone noch nicht.
+- Zu tun: Xcode-Build mit Stand `67a6570ce5` oder neuer. In AIMI > DKA protection bis zum Keton-Abschnitt scrollen.
+- Erwartet: direkt über dem Eingabefeld „Last ketone value: … Counts until …“ oder „No ketone value in the last 4 hours.“ (`PreferenceInfoItem`).
+- Fertig, wenn: der Hinweis auf jedem Weg zur Seite (Menü, DKA-Mitteilung, Suche) erscheint.
+
+### W-2 Statistik-Seite auf der Uhr (6.7)
+- Status: vereinbart am 03.12., nicht begonnen.
+- Inhalt: neue Seite nach der Detailseite, Swift Charts.
+  - TIR heute und 7 Tage als farbiger Balken (tief, im Bereich, hoch) wie in AAPS.
+  - TDD der letzten 7 Tage als kleines Balkendiagramm (Basal und Bolus), mit heute und Durchschnitt.
+  - Durchschnitts-BZ und CV, wenn Platz ist.
+- Technik: iPhone rechnet mit `TirCalculator` und `TddCalculator` und schickt die Zahlen in einer neuen Nachricht am Ende von `EventData`, wenn die Seite geöffnet wird. Heute kommt TDD nur als Text (`ActionTddStatus`).
+- Fertig, wenn: die Seite auf der echten Uhr lädt, Werte zu AAPS auf dem iPhone passen, und Android/Wear OS durch die neue Nachricht nicht bricht.
+
+### W-3 Alarme in der offenen Watch-App (6.2 Rest)
+- Status: Bei gesperrtem iPhone leitet iOS die AAPS-Mitteilung weiter, auf echter Uhr getestet (Vibration, Snooze beendet den Alarm auch auf dem iPhone). Offen ist nur: Alarm anzeigen, solange die Watch-App offen ist (dann leitet iOS nicht weiter).
+- Zu tun: `CgmAlarm`, `CgmAlarmCancel`, `AlarmRinging`, `AlarmStopped` in der App anzeigen, mit Haptik (`WKInterfaceDevice.play`, stärker bei dringend). Knöpfe Acknowledge (`CgmAlarmAcknowledge`), Silence (`SnoozeAlert`), Mute 5 min (`MuteAlert`, nur bei `canMute`).
+- Hinweis: Ein Alarm mit Ton „none“ ist eine stille Mitteilung, die Uhr vibriert dann nicht.
+- Priorität: nicht dringend.
+
+### W-4 Puls und Schritte alle 5 Minuten prüfen (6.1)
+- Status: gebaut (`WatchHealth.swift`, `AppleWatchLink.healthFromWatch`, `watchStepBuckets`) und läuft.
+- Offen: watchOS weckt die App laut Log vom 03.12. nur alle 7 bis 15 Minuten statt alle 5. Messen, ob das reicht. Kein Workout-Modus erzwingen (Akku).
+- Zu tun: Log über einen Tag auswerten (Abstände der Pakete, Quellenwechsel Watch/HealthKit nach 30 min).
+
+### W-5 Kleinere Punkte (6.5)
+- QuickWizard-Knöpfe (`ActionQuickWizardPreCheck`).
+- Profilwechsel mit Prozent (`ActionProfileSwitchPreCheck`).
+- Szenen und User Actions (`ActionScenePreCheck`, `ActionUserActionPreCheck`).
+- TDD- und Loop-Details (`ActionTddStatus`, `ActionLoopStatusDetailed`).
+- Bolus- und KH-Markierungen im Diagramm aus `TreatmentData`, eventuell die Vorhersage.
+- Die Nachrichten gibt es schon (Wear OS), es fehlt die Watch-Oberfläche.
+
+### W-6 Apple-Seite (6.6)
+- Weitere Complications: IOB/COB, kleines Diagramm.
+- Vorhandene Complications (gebaut 26.11.) auf echter Uhr testen.
+- Deutsche Texte für die Uhr-eigenen Strings (`String(localized:)`).
+- Siri und Kurzbefehle nur zum Anzeigen und für KH, kein Bolus.
+
+### W-7 eCarbs (6.3) auf der Uhr nachtesten
+- Status: gebaut und einmal getestet (1 g, in 15 min, über 1 h richtig gespeichert, kein Bolus). Regulär weiter beobachten.
+
+### W-8 Watch-Branch zurückführen
+- Erst, wenn die App fertig ist (Entscheidung vom 25.11.).
+
+---
+
+## 5. To-dos Libre 3 auf dem iPhone
+
+Plan im Repo: `_docs/libre3_backfill_plan.md`. Entschieden: eigener Kotlin-Treiber (`plugins/libre3`), kein LibreLoop-Port. Pre-Soak (zweiter Sensor) auf iOS mit dabei.
+
+### L-1 Nachtlog zu Korrektur D auswerten
+- Hintergrund: Verbindungen, die die App nach dem Schlaf geweckt hatten, wurden verworfen. Korrektur `319b5049c4` (03.12.): Wächter in `Libre3NativePlugin` wartet nach Schlaf 45 s, `awaitReady` in `Libre3GattClientIos` wartet 3 s auf liegengebliebene Bluetooth-Meldungen.
+- Zu tun: `aaps.log` einer Nacht mit dem iPhone im Schlafzimmer prüfen auf:
+  - `the app was asleep for about … s, waiting 45 s …`, danach Verbindung ohne `asking again`;
+  - `the app was asleep, waiting a moment for Bluetooth news`, direkt danach `link up`;
+  - kein `connect failed, link closed` in derselben Sekunde wie `link up`;
+  - Lücken in der Nacht.
+- Offen gelassen: Punkt 3 (Client-Wiederverwendung), weil dafür der gemeinsame Funk-Teil umgebaut werden müsste.
+
+### L-2 Backfill-Plan aktualisieren
+- `_docs/libre3_backfill_plan.md` steht noch auf „plan only“, obwohl Stufe 1 läuft (24 Lücken gefüllt) und die Ausnahme für Stufen 2 bis 4 genehmigt ist. Status und Entscheidung im Dokument nachtragen.
+
+### L-3 Backfill Stufe 2: historische Abfrage
+- Einmal pro Sitzung nach `session up` und dem ersten Live-Wert: `01 00 01 <lifeCount LE>` ab (letzter gespeicherter lifeCount − 10), höchstens 180 zurück.
+- Seiten auf `HISTORIC_DATA` parsen (Start-lifeCount, dann 2-Byte-Werte im 5er-Abstand), fehlende lifeCounts einfügen.
+- Sicherheitsrahmen (genehmigte Ausnahme): geschlossener Typ mit genau zwei Befehlen, Byteprüfung vor dem Verschlüsseln (erstes Byte `01`, zweites `00` oder `01`), Guard-Test über alle Eingaben, eine schmale Methode in `Libre3GattClient`, `mayWriteSensorCommand` für Sitzungsende bleibt `false`.
+- Notify für `HISTORIC_DATA` muss an sein. Nie ab lifeCount 0 fragen.
+- RoundWhiteDiscKit (MIT) braucht einen NOTICE-Eintrag, falls daraus portiert wird.
+
+### L-4 Backfill Stufe 3: klinische Abfrage
+- `01 01 01 <lifeCount LE>` für die letzten 30 Minuten, erst wenn 1,5 s (höchstens 15 s) keine historische Seite mehr kam (sonst ATT-Fehler).
+- Datensätze auf `CLINICAL_DATA`: 14 Byte (lifeCount, raw, Wert, historischer Wert).
+
+### L-5 Backfill Stufe 4: zweite historische Abfrage
+- 22 Minuten nach der Wiederverbindung, für den Rest (der Sensor schreibt 5-Minuten-Werte etwa 17 Minuten verspätet).
+
+### L-6 Tests für den Backfill
+- Befehlsbytes gegen die drei Testvektoren (`01000105000000`, `01010101000000`, `0100018b030000`).
+- Parser gegen echte Frames (mit `LIBRE3_TRACE` am Sensor aufzeichnen).
+- Deduplizierung: Live-Wert gewinnt, gleicher lifeCount ergibt eine Zeile.
+- Am iPhone: AAPS 10 Minuten zu, dann öffnen, die Lücke muss sich schließen.
+
+### L-7 Pre-Soak mit zwei echten Sensoren testen
+- Laut `docs/kmp-migration/ios-presoak.md` nie mit zwei echten Sensoren auf gesperrtem iPhone probiert.
+
+---
+
+## 6. To-dos iPhone-App (sonstige)
+
+Liste im Repo: `_docs/ios_todo.md`.
+
+### I-1 Nightscout: hängendes Abo
+- `SwiftNsSocket.emitWithAck` nutzt `timingOut(after: 0)`, also keinen Timeout. Kommt das Ack auf `subscribe` nicht, bleibt der Client still hängen, ohne neuen Versuch.
+- Zu tun: Timeout setzen und danach neu abonnieren oder den Socket neu starten.
+- Nebenbei: `reconnect` von socket.io-client-swift auf den Disconnect-Pfad legen, damit `_connected` stimmt. `IosForegroundWatcher` ist da, wird aber nirgends erzeugt (KDoc vorher lesen).
+
+### I-2 Kopplungs-PIN vor Screenshots schützen
+- Fenster bei `willResignActive` abdecken (App-Umschalter-Bild) und die vorhandene Warnung (`screenshotsBlocked` in `AuthorizedClientsScreen`) zeigen, wenn kein Schutz besteht.
+
+### I-3 Vollbild-Alarme
+- `IosUiInteraction.runAlarm` schreibt nur ins Log. Der Ton geht bereits (`IosAlarmSoundPlayer`). Es fehlt die Vollbild-Oberfläche wie auf Android.
+
+### I-4 Noch nicht gebaute Funktionen
+- Ordnerauswahl für Exporte (`AapsAppHost`, drei `reportNotReady`-Callbacks).
+- QuickWizard auf dem iPhone (`onExecuteQuickWizard`).
+- Allgemeine Knöpfe in Mitteilungen (`IosSystemNotificationPlatform`, `UNNotificationCategory` je Label-Satz; Vorbild `IosLoopNotifier`). Alarm-Snooze geht schon.
+
+### I-5 Autotune auf dem Simulator laufen lassen
+- Portiert (`IosAutotuneFileStore`), noch nie auf dem Simulator gelaufen.
+
+---
+
+## 7. To-dos AIMI-Tuning
+
+### T-1 Floor-Branch bauen
+- Branch `aimi-rising-target-floor`, Commit `e2a0341a79` (7 Dateien, neue Einstellung `OApsAIMIRisingTargetFloorMgdl`).
+- Zu tun: bauen (Android), auf dem Loop-Telefon installieren, Wert 100 setzen, Notiz in Nightscout setzen. Danach entscheiden, ob der Branch gepusht und in den Arbeitsbranch gemergt wird.
+
+### T-2 Vergleich vorher und nachher
+- Sonntag 06.12.2026, 9 Uhr (Erinnerung gesetzt).
+- Schnittpunkte: 04.12. 10:03 (UAM-Modell an), 04.12. ca. 11:35 (Stack-Bremsen `OApsAIMIBasalStackTerminalCap`, `OApsAIMIPkpdStackAwareGuardB` an). Bis dahin nichts weiter ändern.
+
+---
+
+## 8. To-dos Live Activities und Widgets (iOS)
+
+Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md` (W1 bis W3), Targets `AapsLiveActivity`/`AapsLiveActivity2`, Plugins `liveactivity/` und `homewidget/`. Erst nach den Watch- und Libre-Punkten.
+
+- **LA-W4 Inbetriebnahme:** In AAPS Konfiguration > Synchronisation > Live Activity > Einstellungen > „Show Live Activity“ einschalten (Standard aus); in iOS Einstellungen > AAPS > Live-Aktivitäten an. App bis zum nächsten BZ offen lassen. Widgets über die Widget-Galerie („AAPS“). Bei Problemen Signierung der Widget-Extension und App Group prüfen.
+- **LA-W5:** DKA-Stufe und Eventual BG in Live Activity und Widgets.
+- **LA-W6:** Felder der Live Activity frei wählbar (bis 4 Felder, Dynamic Island, Smart Stack).
+- **LA-W7:** Vorhersagelinien in der Kurve (ausgedünnt, Zustand unter 4 KB).
+- **LA-W8:** Widgets pro Instanz einstellbar (`AppIntentConfiguration`, „Widget bearbeiten“).
+- **LA-W9:** Feinschliff (deutsche Texte, Neustart-Knopf, Hinweis bei abgelaufener Activity).
+- Regeln: keine Therapieaktionen aus Widget oder Live Activity, kein Push-Server.
+
+---
+
+## 9. Offene Entscheidungen
+
+| Thema | Optionen | Quelle |
+|---|---|---|
+| Critical Alerts | Berechtigung bei Apple beantragen (nötig, damit Alarme bei Stumm/Fokus durchkommen, wenn die App nicht läuft) | `_docs/ios_todo.md` |
+| Roaming | iOS kennt keinen Roaming-Status: manuelle Reise-Einstellung oder Option „Sync über Mobilfunk“ auf iOS ausblenden | `_docs/ios_todo.md` |
+| Secure Enclave | AES-Schlüssel mit Enclave-EC-Schlüssel umhüllen (größerer Umbau) oder bei Keychain `ThisDeviceOnly` bleiben | `_docs/ios_todo.md` |
+| Live Activity | DKA ab WARNING immer zeigen? Welche Vorhersagelinien? | Konzept 04.12. |
+| Complications | Transport nur `WCSession` oder plus Nightscout-Fallback; Umfang (nur BG/Pfeil/Alter oder auch IOB/COB/Loop) | `apple-watch-complications.md` |
+| Floor-Branch | Nach Test pushen und mergen? | T-1 |
+
+## 10. Später und Backlog
+
+- Dana RS / Dana-i auf iOS: nur Analyse (`_docs/dana_rs_ios_plan.md`, Vorlage DanaKit, MIT). Nichts gebaut.
+- Android 16 Live Updates aus demselben Widget-Zustand (Option in `widget-live-activity.md`).
+- iOS-Splash: `IosAppStartup.run()` wartet nicht auf Plugin-Starts (erst vom Main-Thread nehmen).
+- Wear OS bekommt DKA-Anzeige aus den gemeinsamen Phasen 1 und 2 mit; auf Android-Uhr gegentesten.
+
+## 11. Zuletzt erledigt
+
+| Datum | Was | Commit/PR |
+|---|---|---|
+| 04.12. | Upstream 27.11. bis 03.12. eingemergt, 3 Overview-Konflikte gelöst, Builds OK | PR #1 |
+| 04.12. | AIMI: UAM-Modell an (10:03), Stack-Bremsen an (ca. 11:35) | Einstellungen |
+| 04.12. | Einstellung Ziel-Untergrenze im Anstieg committet (lokal) | `e2a0341a79` |
+| 04.12. | Konzept Live Activities und Widgets | – |
+| 03.12. | Letzter Ketonwert auf Uhr und DKA-Seite | `425569d0b4`, `67a6570ce5` |
+| 03.12. | Libre 3: verworfene Verbindung nach dem Aufwachen (Korrektur D) | `319b5049c4` |
+| 03.12. | Watch: Keton-Eingabe (6.4), eCarbs (6.3), Alarm-Weiterleitung geprüft (6.2) | Watch-Branch |
+| 02.12. | Watch: Puls und Schritte von der Uhr (6.1) | Watch-Branch |
+| bis 03.12. | Libre 3 Backfill Stufe 1 (eingebetteter 5-Minuten-Wert), läuft | Arbeitsbranch |
+
+## 12. Quellen
+
+- `docs/kmp-migration/apple-watch-app.md`, `apple-watch-complications.md`, `widget-live-activity.md`, `ios-presoak.md`
+- `_docs/ios_todo.md`, `_docs/libre3_backfill_plan.md`, `_docs/dana_rs_ios_plan.md`
+- Projektnotizen und Chatverläufe zu Watch, Libre 3, DKA und AIMI-Tuning
