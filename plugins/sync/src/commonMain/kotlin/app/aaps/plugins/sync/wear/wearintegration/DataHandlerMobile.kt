@@ -1727,6 +1727,8 @@ class DataHandlerMobile(
         var cobString = ""
         var cobValue = -1.0
         var currentBasal = ""
+        var tempBasalRate: Double? = null
+        var profileBasalRate: Double? = null
         var bgiString = ""
         if (config.appInitialized && profile != null) {
             val bolusIob = iobCobCalculator.calculateIobFromBolus().round()
@@ -1736,8 +1738,12 @@ class DataHandlerMobile(
             val cobInfo = iobCobCalculator.getCobInfo("WatcherUpdaterService")
             cobString = cobInfo.generateCOBString(decimalFormatter)
             cobValue = cobInfo.displayCob ?: -1.0
-            currentBasal =
-                processedTbrEbData.getTempBasalIncludingConvertedExtended(Clock.System.now().toEpochMilliseconds())?.toStringShort(rh) ?: rh.gs(CoreUiStrings.pump_base_basal_rate, profile.getBasal())
+            val now = Clock.System.now().toEpochMilliseconds()
+            val tempBasal = processedTbrEbData.getTempBasalIncludingConvertedExtended(now)
+            currentBasal = tempBasal?.toStringShort(rh) ?: rh.gs(CoreUiStrings.pump_base_basal_rate, profile.getBasal())
+            // Numbers for the Apple Watch, which shows the temp basal, its percent and the profile rate apart
+            tempBasalRate = tempBasal?.convertedToAbsolute(now, profile)
+            profileBasalRate = profile.getBasal(now)
 
             //bgi
             if (glucoseStatusProvider.glucoseStatusData != null) {
@@ -1849,7 +1855,9 @@ class DataHandlerMobile(
                 sensorAge = deviceAge(TE.Type.SENSOR_CHANGE, IntKey.OverviewSageWarning, IntKey.OverviewSageCritical),
                 cannulaAge = deviceAge(TE.Type.CANNULA_CHANGE, IntKey.OverviewCageWarning, IntKey.OverviewCageCritical),
                 reservoirAge = deviceAge(TE.Type.INSULIN_CHANGE, IntKey.OverviewIageWarning, IntKey.OverviewIageCritical),
-                batteryAge = deviceAge(TE.Type.PUMP_BATTERY_CHANGE, IntKey.OverviewBageWarning, IntKey.OverviewBageCritical)
+                batteryAge = deviceAge(TE.Type.PUMP_BATTERY_CHANGE, IntKey.OverviewBageWarning, IntKey.OverviewBageCritical),
+                tempBasalRate = tempBasalRate,
+                profileBasalRate = profileBasalRate
             )
         )
     }
