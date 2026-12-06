@@ -81,10 +81,15 @@ Grundsätze: watchOS 26 oder neuer, nur Target AAPS (nicht AAPS2), bei DKA `CRIT
 - Fertig, wenn: die Seite auf der echten Uhr lädt, die Werte zur AAPS-Statistik auf dem iPhone passen (TIR-Tab 7 Tage, TDD-Tab), und Android/Wear OS unverändert bauen.
 
 ### W-3 Alarme in der offenen Watch-App (6.2 Rest)
-- Status: Bei gesperrtem iPhone leitet iOS die AAPS-Mitteilung weiter, auf echter Uhr getestet (Vibration, Snooze beendet den Alarm auch auf dem iPhone). Offen ist nur: Alarm anzeigen, solange die Watch-App offen ist (dann leitet iOS nicht weiter).
-- Zu tun: `CgmAlarm`, `CgmAlarmCancel`, `AlarmRinging`, `AlarmStopped` in der App anzeigen, mit Haptik (`WKInterfaceDevice.play`, stärker bei dringend). Knöpfe Acknowledge (`CgmAlarmAcknowledge`), Silence (`SnoozeAlert`), Mute 5 min (`MuteAlert`, nur bei `canMute`).
+- Status: **gebaut am 06.12.**, PR #16 (Branch `claude/watch-alarms` → Watch-Branch). Auf dem Mac gebaut (Xcode-Build Target AAPS mit Watch-App OK, `AppleWatchLinkTest` 13/13 grün). Auf der echten Uhr noch nicht getestet. Bei gesperrtem iPhone leitet iOS die AAPS-Mitteilung weiter (schon vorher getestet).
+- Inhalt: Die offene Watch-App zeigt `CgmAlarm`/`CgmAlarmCancel` und `AlarmRinging`/`AlarmStopped` über allen Seiten (`AlarmView` in `MainView.swift`, Liste `WatchAlarmList`).
+  - CGM-Alarm: Haptik für `vibrationSeconds` (dringend kräftiger), Knopf Acknowledge → `CgmAlarmAcknowledge`, beendet den Alarm auch auf dem iPhone.
+  - Anderer iPhone-Alarm: 3 s Haptik, alle 30 s für 5 min wiederholt. Silence → `DismissAlert`, Mute 5 min → `MuteAlert` nur bei `canMute` (iOS sendet heute `canMute = false`).
+  - Hide blendet nur auf der Uhr aus. Kann die Antwort nicht gesendet werden, bleibt der Alarm mit Fehlermeldung stehen. Verlorenes Ende: Alarm verschwindet 20 min nach dem letzten Eintreffen.
+- Dateien: `WatchSession.swift`, `WatchModels.swift`, `MainView.swift`, `AppleWatchLinkTest.kt`, `apple-watch-app.md` (6.2).
 - Hinweis: Ein Alarm mit Ton „none“ ist eine stille Mitteilung, die Uhr vibriert dann nicht.
-- Priorität: nicht dringend.
+- Zu tun: PR #16 mergen, Watch-Branch in den Arbeitsbranch mergen, Xcode-Build auf Uhr, Watch-App offen lassen und Alarm auslösen (z. B. Hoch-Alarm mit niedriger Schwelle).
+- Fertig, wenn: die Uhr bei offener App vibriert, den Alarm zeigt und Acknowledge bzw. Silence ihn auch auf dem iPhone beendet.
 
 ### W-4 Puls und Schritte alle 5 Minuten prüfen (6.1)
 - Status: gebaut (`WatchHealth.swift`, `AppleWatchLink.healthFromWatch`, `watchStepBuckets`) und läuft.
