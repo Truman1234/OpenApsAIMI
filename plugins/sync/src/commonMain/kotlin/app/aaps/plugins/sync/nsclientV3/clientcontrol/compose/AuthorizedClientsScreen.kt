@@ -641,8 +641,7 @@ private fun ClientQrCodeDialog(
     onDismiss: () -> Unit
 ) {
     // The code is a working Nightscout token, and with the pairing the right to send commands: no screenshots.
-    @Suppress("UNUSED_VARIABLE")
-    val screenshotsBlocked = blockScreenshotsWhileVisible()
+    val protection = protectScreenWhileVisible()
     val modules = remember(dialog.text) { qrModules(dialog.text) }
 
     var msLeft by remember(dialog.expiresAt) { mutableLongStateOf(dialog.expiresAt?.let { it - Clock.System.now().toEpochMilliseconds() } ?: 0L) }
@@ -680,7 +679,8 @@ private fun ClientQrCodeDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                modules?.let {
+                if (protection.captured) SecretHiddenText()
+                else modules?.let {
                     QrCodeImage(
                         modules = it,
                         modifier = Modifier
@@ -688,6 +688,7 @@ private fun ClientQrCodeDialog(
                             .widthIn(max = QR_MAX_SIZE)
                     )
                 }
+                ScreenProtectionNotes(protection)
                 Text(
                     text = stringResource(SyncStrings.authorized_clients_qr_keep_private),
                     style = MaterialTheme.typography.bodySmall,
@@ -716,10 +717,9 @@ private fun PairingPinDialog(
     onDismiss: () -> Unit
 ) {
     // Sensitive content — block screenshots/recents previews while the PIN is on screen.
-    // Returns false where the platform cannot do it - Apple has no FLAG_SECURE. The PIN is still
-    // shown, but the caller can tell the difference between "protected" and "not protected".
-    @Suppress("UNUSED_VARIABLE")
-    val screenshotsBlocked = blockScreenshotsWhileVisible()
+    // Where the platform cannot block them (Apple has no FLAG_SECURE) the PIN is still shown, with
+    // a warning, and it is hidden while the screen is recorded or shared.
+    val protection = protectScreenWhileVisible()
 
     // Keyed on expiresAt so the initial msLeft snapshot tracks the (rarely-changing) offer; if a
     // future code path emits a new offer with a different expiresAt, the remember resets.
@@ -764,12 +764,14 @@ private fun PairingPinDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(
+                if (protection.captured) SecretHiddenText()
+                else Text(
                     text = formattedPin,
                     style = MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = AapsSpacing.large)
                 )
+                ScreenProtectionNotes(protection)
                 PublishStatusBanner(status = offer.publishStatus, onRetry = onRetry)
                 Text(
                     text = stringResource(
@@ -785,6 +787,35 @@ private fun PairingPinDialog(
             }
         }
     }
+}
+
+/** Shown in place of the PIN or QR code while the screen is recorded, mirrored or shared. */
+@Composable
+private fun SecretHiddenText() {
+    Text(
+        text = stringResource(SyncStrings.authorized_clients_secret_hidden_capture),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(vertical = AapsSpacing.large)
+    )
+}
+
+/**
+ * What the screen protection could not do: a warning where screenshots are not blocked, and one
+ * after a screenshot was taken anyway.
+ */
+@Composable
+private fun ScreenProtectionNotes(protection: ScreenProtection) {
+    if (!protection.blocked) Text(
+        text = stringResource(SyncStrings.authorized_clients_screenshots_not_blocked),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    if (protection.screenshotTaken) Text(
+        text = stringResource(SyncStrings.authorized_clients_screenshot_taken),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error
+    )
 }
 
 @Composable

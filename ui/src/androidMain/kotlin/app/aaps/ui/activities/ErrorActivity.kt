@@ -4,10 +4,12 @@ import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -17,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import app.aaps.core.data.ue.Action
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.interfaces.alerts.EatReminder
@@ -129,7 +132,7 @@ class ErrorActivity : MetroAppCompatActivity() {
                             ErrorScreen(
                                 title = title,
                                 status = status,
-                                appIcon = appIcon,
+                                appIcon = drawableIcon(appIcon),
                                 onOk = {
                                     uel.log(Action.ERROR_DIALOG_OK, Sources.Unknown)
                                     stopAlarm("Dismiss")
@@ -199,4 +202,9 @@ class ErrorActivity : MetroAppCompatActivity() {
         alarmSoundPlayer.stop(AlarmSoundPlayer.OWNER_FULLSCREEN)
         uiInteraction.stopAlarm(reason)
     }
+}
+
+/** Draws the drawable [id] as the icon badge of [ErrorScreen]. */
+internal fun drawableIcon(id: Int): @Composable (Modifier) -> Unit = { modifier ->
+    Image(painter = painterResource(id = id), contentDescription = "App icon", modifier = modifier)
 }

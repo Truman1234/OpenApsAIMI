@@ -36,7 +36,9 @@ import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.stats.TirCalculator
 import app.aaps.core.interfaces.ui.SnackbarHostPresence
+import app.aaps.core.interfaces.logging.UserEntryLogger
 import app.aaps.core.interfaces.ui.UiInteraction
+import app.aaps.ios.shell.missing.IosUiInteraction
 import app.aaps.core.interfaces.ui.UiRestart
 import app.aaps.core.interfaces.ui.UrlOpener
 import app.aaps.core.interfaces.utils.DateUtil
@@ -286,6 +288,9 @@ interface IosAppGraph : MetroViewModelMultibindings {
     val objectives: Objectives
     val bgQualityCheck: BgQualityCheck
     val uiInteraction: UiInteraction
+    // The concrete class as well: the full screen alarm in `AapsAppHost` shows its `shownAlarm`.
+    val iosUiInteraction: IosUiInteraction
+    val userEntryLogger: UserEntryLogger
     val bolusProgressData: BolusProgressData
     val commandQueue: CommandQueue
     val pumpCommunicationStatus: PumpCommunicationStatus

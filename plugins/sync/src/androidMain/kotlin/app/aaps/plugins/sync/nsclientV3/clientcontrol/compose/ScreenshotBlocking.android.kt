@@ -16,7 +16,7 @@ import androidx.compose.runtime.DisposableEffect
  * silently not applied, which is the failure that matters here.
  */
 @Composable
-actual fun blockScreenshotsWhileVisible(): Boolean {
+actual fun protectScreenWhileVisible(): ScreenProtection {
     val activity = LocalActivity.current
     DisposableEffect(activity) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -24,5 +24,5 @@ actual fun blockScreenshotsWhileVisible(): Boolean {
     }
     // False when the composable is not hosted by an Activity - then nothing was set, and saying
     // "protected" would be a lie.
-    return activity != null
+    return ScreenProtection(blocked = activity != null)
 }
