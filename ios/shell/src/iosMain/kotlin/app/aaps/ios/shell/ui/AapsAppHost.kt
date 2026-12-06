@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.window.ComposeUIViewController
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -43,10 +45,11 @@ import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.TE
 import app.aaps.core.data.ue.Action
 import app.aaps.core.data.ue.Sources
-import app.aaps.core.interfaces.dst.DstHelper
 import app.aaps.core.interfaces.configuration.Config
+import app.aaps.core.interfaces.dst.DstHelper
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import app.aaps.core.interfaces.logging.UserEntryLogger
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.interfaces.notifications.AlarmSound
 import app.aaps.core.interfaces.notifications.IosNotificationDelegate
@@ -55,10 +58,11 @@ import app.aaps.core.interfaces.protection.ProtectionCheck
 import app.aaps.core.interfaces.protection.ProtectionResult
 import app.aaps.core.interfaces.resources.TextRefValueRegistry
 import app.aaps.core.interfaces.rx.events.EventAppInitialized
+import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.delayUntilWallClock
-import app.aaps.core.keys.BooleanKey
 import app.aaps.core.interfaces.utils.fabric.CrashReporter
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.BooleanNonKey
 import app.aaps.core.keys.StringKey
 import app.aaps.core.ui.CoreUiStrings
@@ -71,25 +75,27 @@ import app.aaps.core.ui.compose.rememberOwnViewModelStoreOwner
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.core.utils.gitRemoteShort
 import app.aaps.implementation.lifecycle.IosProtectionLifecycle
-import app.aaps.implementation.receivers.IosTimeDateOrTZChangeWatcher
 import app.aaps.implementation.logging.AAPSLoggerIos
 import app.aaps.implementation.maintenance.KeepAliveChecks
 import app.aaps.implementation.notifications.requestIosNotificationPermission
 import app.aaps.implementation.protection.IosBiometricPrompt
 import app.aaps.implementation.protection.KeychainUnavailableException
 import app.aaps.implementation.protection.LocalAuthenticationEvaluator
+import app.aaps.implementation.receivers.IosTimeDateOrTZChangeWatcher
 import app.aaps.ios.shell.IosAppStartup
 import app.aaps.ios.shell.PluginStoreRegistry
 import app.aaps.ios.shell.di.IosAppGraph
+import app.aaps.ios.shell.missing.IosUiInteraction
 import app.aaps.ios.shell.platform.IosLanguage
 import app.aaps.ios.shell.platform.notOnThisPlatform
 import app.aaps.ios.shell.prefs.IosStorage
 import app.aaps.plugins.aps.openAPSAIMI.background.IosAimiBackgroundTasks
-import app.aaps.plugins.aps.openAPSAIMI.isIosUamModelMissingAfterInstall
 import app.aaps.plugins.aps.openAPSAIMI.dashboard.AimiGlassDashboardSnapshotFeed
+import app.aaps.plugins.aps.openAPSAIMI.isIosUamModelMissingAfterInstall
 import app.aaps.plugins.sync.nsclientV3.ws.NsSocketFactory
 import app.aaps.shared.clientbindings.ClientViewModelFactory
 import app.aaps.shared.impl.sharedPreferences.StoreUnreadableException
+import app.aaps.ui.activities.ErrorScreen
 import app.aaps.ui.compose.configuration.ConfigurationViewModel
 import app.aaps.ui.compose.insulinManagement.InsulinManagementViewModel
 import app.aaps.ui.compose.loopSheet.LoopActionViewModel
@@ -116,11 +122,11 @@ import app.aaps.ui.compose.treatments.viewmodels.TreatmentsViewModel
 import app.aaps.ui.compose.treatmentsSheet.TreatmentViewModel
 import app.aaps.ui.search.SearchViewModel
 import dev.zacsweers.metro.createGraphFactory
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.setUnhandledExceptionHook
 import kotlin.native.terminateWithUnhandledException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -129,8 +135,8 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
-import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIViewController
 
 /** Set once. [aapsAppViewController] is called once by Swift, but a second call must not add a second hook. */
@@ -567,6 +573,11 @@ private fun AapsApp(app: StartedApp, navigationRelay: NavigationRelay, onPending
                 onDispose { NSNotificationCenter.defaultCenter.removeObserver(observer) }
             }
 
+            // The full screen alarm. A dialog, so it lies over everything, also over the lock
+            // screen below: Android shows its alarm over the lock screen too, and the buttons only
+            // silence the alarm.
+            FullScreenAlarm(graph.iosUiInteraction, graph.userEntryLogger, appIcon)
+
             // Nothing is drawn until it is granted. Showing the app behind the prompt would make
             // the protection cosmetic - the screen it is meant to hide would be readable through
             // the dialog, and on iOS it would also be in the app-switcher snapshot.
@@ -852,6 +863,43 @@ private fun AapsApp(app: StartedApp, navigationRelay: NavigationRelay, onPending
             }
         }
     }
+    }
+}
+
+/**
+ * The full screen alarm, the iOS counterpart of Android's `ErrorActivity`, with the same screen.
+ *
+ * Shown while [IosUiInteraction.shownAlarm] holds an alarm. The sound is not started here: it
+ * belongs to the URGENT notification that `runAlarm` posted, so [ErrorScreen]'s `onStart` has
+ * nothing to do. The buttons do what they do on Android: "Mute 5 min" silences and rings again
+ * later, "Silence" stops the sound and keeps the screen, "Silence and close" does both.
+ */
+@Composable
+private fun FullScreenAlarm(uiInteraction: IosUiInteraction, uel: UserEntryLogger, appIcon: ImageBitmap?) {
+    val alarm by uiInteraction.shownAlarm.collectAsState()
+    val shown = alarm ?: return
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)
+    ) {
+        ErrorScreen(
+            title = shown.title,
+            status = shown.status,
+            appIcon = { modifier -> AppIconImage(appIcon, modifier) },
+            onOk = {
+                uel.log(Action.ERROR_DIALOG_OK, Sources.Unknown)
+                uiInteraction.dismissAlarm("Dismiss")
+            },
+            onMute = {
+                uel.log(Action.ERROR_DIALOG_MUTE, Sources.Unknown)
+                uiInteraction.stopAlarm("Mute")
+            },
+            onMute5Min = {
+                uel.log(Action.ERROR_DIALOG_MUTE_5MIN, Sources.Unknown)
+                uiInteraction.muteAlarm(UiInteraction.MUTE_MINUTES, "Mute 5 min")
+            },
+            onStart = {}
+        )
     }
 }
 

@@ -18,11 +18,19 @@ that need a decision.
 
 ## 1. A user would notice these
 
-### Full-screen alarms only log
-`IosUiInteraction.runAlarm` calls the logger and returns. **Not the same thing as
-`setAudibleAlarm`**, which does play sound through `IosAlarmSoundPlayer` on `AVAudioPlayer` - the two
-were conflated before and the old file claimed iOS alarms were silent for ten days after they worked.
-What is missing is the full-screen alarm surface Android raises, not the sound.
+### ~~Full-screen alarms only log~~ (done 2026-12-06)
+`IosUiInteraction.runAlarm` now sets `shownAlarm`, and `AapsAppHost` shows the shared `ErrorScreen`
+(moved to `ui/commonMain`) in a dialog over the whole app, also over the lock screen. The sound stays
+with the registry's URGENT notification. "Mute 5 min" rings again after five minutes
+(`muteAlarm`), "Silence and close" is `dismissAlarm`, and the watch gets `AlarmRinging` with
+`canMute = true` as on Android. Still missing: an alarm that starts while the app is suspended is
+only the notification - that is the Critical Alerts decision below.
+
+**Fixed 2026-12-06:** `SwiftNsSocket.emitWithAck` waits 15 s for the ack. Without an answer it calls
+`SocketManager.reconnect()`, so the socket reconnects and subscribes again; the manager's own wait
+between attempts keeps this from looping fast. The `reconnect` client event is now passed to the
+`"disconnect"` listener, so `_connected` drops and REST polling covers the gap. The notes below are
+the readings that led to this.
 
 ### A subscribe that never gets its ack leaves the client silently stalled
 Measured on 2026-10-05 against Nightscout 15.0.7, on the simulator and on an iPhone 15 Pro Max. The
@@ -61,13 +69,13 @@ the current code - 1 connect, 1 upgrade, 7 pings, 0 reconnects. Nightscout behin
 `permessage-deflate` happily. Forcing websockets would also cost the polling fallback that Android
 keeps. See issue 5185.
 
-### The pairing PIN is not protected from screenshots
-`blockScreenshotsWhileVisible` returns **false** on iOS on purpose - Apple has no `FLAG_SECURE`, and a
-silent no-op would imply protection that is not there. That PIN wraps the shared secret a paired
-client signs commands with, so a screenshot in a gallery or a cloud backup is a real exposure. Two
-things help and neither is a product decision: cover the window on `willResignActive` so the
-app-switcher snapshot does not hold the PIN, and show the warning the screen can already render
-(`screenshotsBlocked` in `AuthorizedClientsScreen`) when the value is false.
+### ~~The pairing PIN is not protected from screenshots~~ (as far as iOS allows, 2026-12-06)
+`blockScreenshotsWhileVisible` became `protectScreenWhileVisible`, which returns a
+`ScreenProtection`. On iOS `blocked` stays **false** - Apple has no `FLAG_SECURE` and no API that
+blocks a screenshot. While the PIN or QR code is shown, the iOS side covers the windows on
+`willResignActive` (app-switcher picture), hides the code while `UIScreen.isCaptured` (recording,
+mirroring, sharing), and reports a screenshot after the fact. The dialogs warn that screenshots are
+not blocked, and ask the user to delete one that was taken.
 
 ---
 

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SocketIO
 import AapsShared
 
@@ -40,6 +41,16 @@ final class SwiftNsSocket: NSObject, NsSocket {
             listener(Self.firstPayload(data))
         }
         handlers.append(uuid)
+        // When the connection drops, this client does not send "disconnect" while it still tries to
+        // reconnect. It sends its own "reconnect" event instead. The Java client sends "disconnect"
+        // first. Without this the shared code kept "connected" true for the whole time the socket
+        // was down, so the REST polling that should cover that gap never started.
+        if event == "disconnect" {
+            let reconnectId = socket.on(clientEvent: .reconnect) { data, _ in
+                listener(Self.firstPayload(data))
+            }
+            handlers.append(reconnectId)
+        }
     }
 
     func connect() {
@@ -62,7 +73,18 @@ final class SwiftNsSocket: NSObject, NsSocket {
             ack("")
             return
         }
-        socket.emitWithAck(event, object).timingOut(after: 0) { data in
+        // A timeout, because without one a lost answer leaves the socket connected but not
+        // subscribed: nothing arrives, nothing is logged, and nothing tries again.
+        // On a timeout the ack is not called (there is no answer to hand on). The manager
+        // reconnects instead: that sends "reconnect" (seen as a disconnect above), and after the new
+        // "connect" the shared code subscribes again. The manager waits between attempts, so a
+        // server that never answers is not asked in a tight loop.
+        socket.emitWithAck(event, object).timingOut(after: Self.ackTimeoutSeconds) { [weak self] data in
+            if let status = data.first as? String, status == SocketAckStatus.noAck.rawValue {
+                Self.log.error("No answer to \(event, privacy: .public) within \(Self.ackTimeoutSeconds, privacy: .public) s, reconnecting")
+                self?.manager.reconnect()
+                return
+            }
             ack(Self.firstPayload(data))
         }
     }
@@ -74,6 +96,11 @@ final class SwiftNsSocket: NSObject, NsSocket {
         // as plain JSON numbers, exactly as the Java client sends them.
         socket.emit("ack", Int(level), group, Int(silenceForMillis))
     }
+
+    /// Long enough for a slow mobile network, short enough that a lost answer is noticed soon.
+    private static let ackTimeoutSeconds: Double = 15
+
+    private static let log = Logger(subsystem: "app.aaps", category: "NsSocket")
 
     /// Every event we listen for carries at most one argument: a document, a reason, or nothing.
     private static func firstPayload(_ data: [Any]) -> String {
