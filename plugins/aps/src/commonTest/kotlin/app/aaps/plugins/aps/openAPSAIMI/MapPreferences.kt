@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * [Preferences] that answers each key's default, except for the values a test puts in [doubles], [ints],
- * [booleans] or [longs]. A `put` of a double is recorded in [doublePuts] and, for a preference key,
+ * [booleans], [strings] or [longs]. A `put` of a double is recorded in [doublePuts] and, for a preference key,
  * also stored so the next `get` reads it back. Longs and the booleans of keys that are not
  * preferences ([nonPreferenceBooleans]) are stored too. Everything else is ignored.
  *
