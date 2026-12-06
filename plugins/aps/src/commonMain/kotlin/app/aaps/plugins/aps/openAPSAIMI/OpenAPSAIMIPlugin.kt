@@ -52,6 +52,7 @@ import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.CurrentTemp
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
 import app.aaps.plugins.aps.openAPSAIMI.math.AimiTickPolicyMath
 import app.aaps.core.interfaces.bgQualityCheck.BgQualityCheck
 import app.aaps.core.interfaces.configuration.Config
@@ -182,6 +183,7 @@ import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryHistoryProvider
 import kotlin.math.abs
 import kotlin.math.exp
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AimiSharing
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiLearnedLive
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiLearnedScreen
@@ -191,6 +193,18 @@ import app.aaps.plugins.aps.openAPSAIMI.compose.AimiEssentialsLive
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiEssentialsContent
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiPreferenceTree
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiSettingsAuditScreen
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportRepository
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiBackend
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiInterpreter
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiLanguage
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiTexts
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.AimiReportScreen
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportAiActions
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportFormat
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportPdfActions
+import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExport
+import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExporter
+import kotlinx.datetime.atStartOfDayIn
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiNightGrowthStateScreen
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiPkpdSettingsScreen
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIPhysioContextStoreMTR
@@ -282,6 +296,14 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     private val sharing: AimiSharing,
     private val aimiHttp: AimiHttp,
     private val dkaStatus: DkaStatus,
+    // AIMI ML plugin (spec 6). Always bound: when the ML plugin is off, it answers null and the dose is
+    // exactly the AIMI dose. Required, like tickCaptureHook, so the compiler checks the binding.
+    private val mlSmbAdjuster: MlSmbAdjuster,
+    // The report for the doctor: builds the days of a period, with a cache. Only read by its screen.
+    private val reportRepository: ReportRepository,
+    // Writes the PDF of the report. Bound on every platform; where it cannot write one it says so and the screen
+    // shows no export button.
+    private val reportPdfExporter: ReportPdfExporter,
 ) : PluginBase(
     PluginDescription()
         .mainType(PluginType.APS)
@@ -628,6 +650,9 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     override fun usingDynamicIsf(): Boolean = preferences.get(BooleanKey.ApsUseDynamicSensitivity)
     override fun offersDynamicSensitivity(): Boolean = true
     private val pkpdIntegration = PkPdIntegration(preferences, pkPdLearnedState, behaviorProfileSource)
+
+    /** Last unannounced meal AIMI detected, for the meal signal of the ML plugin only (spec 7 section 5). */
+    private val mlUamMemory = AimiMlUamMemory()
     private var lastPkpdScale: Double = 1.0
     // Dans votre classe principale (ou plugin), vous pouvez d?clarer :
     private val kalmanISFCalculator = KalmanISFCalculator(tddCalculator, preferences, aapsLogger)
@@ -1849,6 +1874,15 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             aapsLogger.debug(LTag.APS, "flatBGsDetected:    $flatBGsDetected")
             aapsLogger.debug(LTag.APS, "DynIsfMode:         $dynIsfMode")
 
+            // AIMI ML plugin (spec 7, section 2.1, VALUE mode): this tick calls the plugin once and reports
+            // its final SMB. The end of insulin action comes from the effective profile, not from
+            // OapsProfileAimi.dia.
+            val mlTick = AimiMlTick(
+                adjuster = mlSmbAdjuster,
+                insulinEndHours = eff.iCfg.takeIf { it.isUsable }?.let { it.insulinEndTime / 3_600_000.0 },
+                uamMemory = mlUamMemory,
+            )
+
             determineBasalaimiSMB2.determine_basal(
                 glucose_status = glucoseStatusAimi,
                 currenttemp = currentTemp,
@@ -1866,6 +1900,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 effective_peak_minutes = kineticsView.effective.peakMinutes,
                 extraDebug = physioMults.detailedReason,
                 kinetics_view = kineticsView,
+                mlTick = mlTick,
             ).also {
                 // Parity capture: records this tick's inputs + RT for byte-for-byte
                 // replay. Off by default: the expert preference AimiParityCaptureEnable is false.
@@ -1933,6 +1968,8 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     )
                 }.onFailure { e -> aapsLogger.error(LTag.APS, "AIMI DKA protection failed", e) }
 
+                // After the last change to the SMB of this tick: report the SMB really decided (rule A10).
+                mlTick.finish(it) { message -> aapsLogger.error(LTag.APS, message) }
                 val determineBasalResult = apsResultProvider().with(it)
                 
                 if (it.predBGs != null) {
@@ -2149,6 +2186,17 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     onBack = onBack,
                 )
             },
+            report = ComposeScreenContent { onBack ->
+                val format = reportFormat()
+                AimiReportScreen(
+                    load = { period, onProgress -> reportRepository.report(period, onProgress) },
+                    format = format,
+                    now = dateUtil::now,
+                    onBack = onBack,
+                    pdf = reportPdfActions(format),
+                    ai = reportAiActions(),
+                )
+            },
             settingsAudit = ComposeScreenContent { onBack ->
                 AimiSettingsAuditScreen(
                     preferences = preferences,
@@ -2159,6 +2207,88 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 AimiNightGrowthStateScreen(preferences = preferences, onBack = onBack)
             },
         ).build(icon = pluginDescription.icon)
+
+    /**
+     * The PDF export of the report screen, or null where this platform cannot write a PDF. The text comes from [rh],
+     * so the PDF is in the phone language like the screen. The file is written off the main thread; the share sheet
+     * is opened from the screen's own scope.
+     */
+    private fun reportPdfActions(format: ReportFormat): ReportPdfActions? {
+        if (!reportPdfExporter.isAvailable) return null
+        val export = ReportPdfExport(reportPdfExporter, sharing, { rh.gs(it) }, format)
+        return ReportPdfActions(
+            write = { report, generatedAtMs, ai ->
+                withContext(Dispatchers.Default) {
+                    val extra = listOfNotNull(ai?.let { ReportAiTexts.pdfSection(it, format) { ref -> rh.gs(ref) } })
+                    export.write(report, generatedAtMs, extra)
+                }
+            },
+            share = { path, report -> export.share(path, report) },
+            onError = { aapsLogger.error(LTag.APS, "AIMI report PDF export failed", it) },
+        )
+    }
+
+    /**
+     * The AI reading of the report screen. It uses the provider and the key of the AI settings, the same way the
+     * coach screen does (`AimiLlmSettings.resolve`), and the plain text request of [aiCoachingService]. Nothing is
+     * sent while `OApsAIMIReportAiInterpretation` is off: the screen then has no button. The cycle and condition numbers
+     * are sent only while `OApsAIMIReportAiConditions` is on, which the box of the AI card sets.
+     *
+     * The AI writes in the language of the report texts, read from the report strings through [rh] like the screen,
+     * not in the language of the phone: the two differ when the app language is set by hand.
+     */
+    private fun reportAiActions(): ReportAiActions = ReportAiActions(
+        enabled = { preferences.get(BooleanKey.OApsAIMIReportAiInterpretation) },
+        interpret = { report ->
+            val language = ReportAiLanguage(rh.gs(ApsStrings.aimi_report_ai_language_code), rh.gs(ApsStrings.aimi_report_ai_language_name))
+            // The cycle and condition numbers go to the AI only when the person ticked the separate box (off by default).
+            reportAiInterpreter.interpret(report, language, includeConditions = preferences.get(BooleanKey.OApsAIMIReportAiConditions))
+        },
+        onError = { aapsLogger.error(LTag.APS, "AIMI report AI interpretation failed", it) },
+        includeConditions = { preferences.get(BooleanKey.OApsAIMIReportAiConditions) },
+        // A report setting only: it decides what the AI gets, never a dose.
+        setIncludeConditions = { preferences.put(BooleanKey.OApsAIMIReportAiConditions, it) },
+    )
+
+    /** Lives as long as the plugin, so its cache of validated texts outlives one visit of the screen. */
+    private val reportAiInterpreter: ReportAiInterpreter by lazy {
+        ReportAiInterpreter(
+            backend = {
+                val selection = AimiLlmSettings.resolve(preferences)
+                ReportAiBackend(
+                    provider = providerLabel(selection.provider),
+                    model = aiCoachingService.requestedModelName(selection.provider),
+                    ask = { prompt -> aiCoachingService.fetchTextResult(prompt, selection.apiKey, selection.provider) },
+                )
+            },
+            now = dateUtil::now,
+            log = { aapsLogger.warn(LTag.APS, it) },
+        )
+    }
+
+    /** The provider as people know it, for the AI badge. Product names: not translated. */
+    private fun providerLabel(provider: AiCoachingService.Provider): String = when (provider) {
+        AiCoachingService.Provider.OPENAI   -> "OpenAI"
+        AiCoachingService.Provider.GEMINI   -> "Gemini"
+        AiCoachingService.Provider.DEEPSEEK -> "DeepSeek"
+        AiCoachingService.Provider.CLAUDE   -> "Claude"
+    }
+
+    /** Glucose in the user's unit and dates in the phone's format, for the report screen. */
+    private fun reportFormat(): ReportFormat {
+        // The mean glucose is also shown in the other unit, as people often know both.
+        val otherUnit = if (profileUtil.units == GlucoseUnit.MGDL) GlucoseUnit.MMOL else GlucoseUnit.MGDL
+        return ReportFormat(
+            glucose = { profileUtil.fromMgdlToStringInUnits(it) },
+            glucoseWithUnit = { profileUtil.fromMgdlToStringWithUnits(it) },
+            glucoseUnit = profileUtil.units.displayLabel,
+            date = { dateUtil.dateString(it.atStartOfDayIn(SystemTimeZone.current()).toEpochMilliseconds()) },
+            dateTime = { dateUtil.dateAndTimeString(it) },
+            dayStartMs = { it.atStartOfDayIn(SystemTimeZone.current()).toEpochMilliseconds() },
+            otherGlucose = { profileUtil.fromMgdlToStringInUnits(it, otherUnit) },
+            otherGlucoseUnit = otherUnit.displayLabel,
+        )
+    }
 
     /**
      * What the loop uses now, for the Essentials page: the active basal mode with the max basal after

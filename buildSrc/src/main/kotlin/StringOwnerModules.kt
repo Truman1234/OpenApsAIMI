@@ -77,6 +77,7 @@ object StringOwnerModules {
         StringOwnerModule("main", "app.aaps.plugins.main"),
         // Dana RS / Dana-i. The texts live in :pump:dana:common; :pump:dana:danars uses them through DanaStrings.
         StringOwnerModule("dana", "app.aaps.pump.dana", pumpDriver = true),
+        StringOwnerModule("ml", "app.aaps.plugins.ml"),
         StringOwnerModule("medtrum", "app.aaps.pump.medtrum", pumpDriver = true),
         StringOwnerModule("sensitivity", "app.aaps.plugins.sensitivity"),
         StringOwnerModule("smoothing", "app.aaps.plugins.smoothing"),
