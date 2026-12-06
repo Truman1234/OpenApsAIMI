@@ -9,7 +9,9 @@ import os
 /// The iPhone (`SwiftAppleWatchCompanion` in `ios/app/Shared/AppleWatchBridge.swift`) sends:
 /// - the application context: the newest JSON of each kind of data, one key per kind
 ///   (`SingleBg`, `Status`, `GraphData`, `Preferences`, ...);
-/// - messages under the key `event`: confirmations, errors, bolus progress, the running mode list.
+/// - messages under the key `event`: confirmations, errors, bolus progress, the running mode list,
+///   and the phone's alarms (`CgmAlarm`, `AlarmRinging` and their end). These come only while the watch
+///   app is reachable; otherwise iOS forwards the phone's notification to the watch by itself.
 /// - the widget state for the complications, under the key `widgetState`, in the application context
 ///   and, a few times an hour, as a complication transfer (`transferCurrentComplicationUserInfo`). It is
 ///   written to the App Group file and the complications are reloaded.
@@ -52,6 +54,10 @@ final class WatchSession: NSObject, ObservableObject {
     /// No progress for this long: the bolus is over or its messages are lost.
     nonisolated private static let progressTimeout: TimeInterval = 20
     @Published var confirm: ConfirmRequest?
+    /// The phone's alarms, shown over every page until answered here or ended on the phone.
+    @Published private(set) var alarms = WatchAlarmList()
+    private var hapticTask: Task<Void, Never>?
+    private var phoneAlarmRepeat: Task<Void, Never>?
     @Published private(set) var reachable = false
     /// When the last command was sent and its answer has not come yet.
     @Published private(set) var waitingSince: Date?
@@ -72,6 +78,9 @@ final class WatchSession: NSObject, ObservableObject {
     func requestData() {
         // Back from sleep: a progress screen whose messages stopped is closed at once.
         if bolusProgress != nil, Date().timeIntervalSince(lastProgressAt) >= Self.progressTimeout { bolusProgress = nil }
+        // An alarm whose end was sent while the app was not reachable goes away after a while.
+        alarms.removeExpired(now: Date())
+        if alarms.current == nil { stopHaptics() }
         send(Command.json("ActionResendData", ["from": "AppleWatch"]), expectsAnswer: false, showError: false)
     }
 
@@ -155,12 +164,100 @@ final class WatchSession: NSObject, ObservableObject {
         }
     }
 
+    // MARK: Alarms
+
+    /// Acknowledge for a CGM alarm, Silence for another alarm: it stops on the phone too. Not gated by
+    /// "Wear control" on the phone, it only answers an alarm. If the phone is out of reach the alarm
+    /// stays here, with an error, and the phone keeps ringing.
+    func acknowledge(_ alarm: WatchAlarm) {
+        switch alarm.kind {
+        case .cgm(let id):
+            answer(alarm, Command.json("CgmAlarmAcknowledge", ["id": id]))
+        case .phone:
+            answer(alarm, Command.json("DismissAlert", ["timeStamp": Command.nowMs]))
+        }
+    }
+
+    /// Mute 5 min: the phone silences the alarm and rings it again after 5 minutes. Only when it can.
+    func mute(_ alarm: WatchAlarm) {
+        guard case .phone(canMute: true) = alarm.kind else { return }
+        answer(alarm, Command.json("MuteAlert", ["timeStamp": Command.nowMs, "minutes": Self.muteMinutes]))
+    }
+
+    /// Hides the alarm here only. The phone goes on ringing until it is answered there.
+    func hide(_ alarm: WatchAlarm) {
+        remove(alarmId: alarm.id)
+    }
+
+    /// Kotlin `UiInteraction.MUTE_MINUTES`.
+    nonisolated static let muteMinutes = 5
+
+    private func answer(_ alarm: WatchAlarm, _ json: String?) {
+        if send(json, expectsAnswer: false) { remove(alarmId: alarm.id) }
+    }
+
+    private func show(_ alarm: WatchAlarm, vibrationSeconds: Int) {
+        alarms.removeExpired(now: Date())
+        alarms.add(alarm)
+        Self.log.info("Alarm \(alarm.id, privacy: .public) shown, vibrate \(vibrationSeconds) s")
+        vibrate(seconds: vibrationSeconds, urgent: alarm.urgent)
+    }
+
+    private func remove(alarmId: String) {
+        alarms.remove(id: alarmId)
+        if alarmId == WatchAlarm.phoneId {
+            phoneAlarmRepeat?.cancel()
+            phoneAlarmRepeat = nil
+        }
+        if alarms.current == nil { stopHaptics() }
+    }
+
+    /// Taps on the wrist for `seconds`: short and strong when urgent, softer otherwise. A newer alarm
+    /// takes over. Haptics play only while the app is in front, which is exactly when this is needed;
+    /// in the background iOS forwards the phone's notification instead.
+    private func vibrate(seconds: Int, urgent: Bool) {
+        hapticTask?.cancel()
+        guard seconds > 0 else { return } // the alarm sound "none": shown, silent
+        hapticTask = Task { @MainActor in
+            let end = Date().addingTimeInterval(TimeInterval(seconds))
+            while !Task.isCancelled, Date() < end, self.alarms.current != nil {
+                WKInterfaceDevice.current().play(urgent ? .failure : .notification)
+                try? await Task.sleep(for: urgent ? .milliseconds(900) : .milliseconds(1500))
+            }
+        }
+    }
+
+    private func stopHaptics() {
+        hapticTask?.cancel()
+        hapticTask = nil
+    }
+
+    /// The phone sends another alarm once. Like the Wear OS watch, it vibrates again every 30 seconds
+    /// for 5 minutes, as long as it is shown.
+    private func repeatPhoneAlarm() {
+        phoneAlarmRepeat?.cancel()
+        let since = Date()
+        phoneAlarmRepeat = Task { @MainActor in
+            while Date().timeIntervalSince(since) < Self.phoneAlarmRepeatFor {
+                try? await Task.sleep(for: .seconds(Self.phoneAlarmRepeatEvery))
+                guard !Task.isCancelled, self.alarms.alarms.contains(where: { $0.id == WatchAlarm.phoneId }) else { return }
+                self.vibrate(seconds: Self.phoneAlarmVibration, urgent: true)
+            }
+        }
+    }
+
+    nonisolated private static let phoneAlarmVibration = 3
+    nonisolated private static let phoneAlarmRepeatEvery: TimeInterval = 30
+    nonisolated private static let phoneAlarmRepeatFor: TimeInterval = 5 * 60
+
     /// [expectsAnswer]: the phone answers with a screen (a confirmation or an error), so a spinner shows until then.
-    private func send(_ json: String?, expectsAnswer: Bool = true, showError: Bool = true) {
-        guard let json else { return }
+    /// Returns false when nothing was sent because the iPhone is not reachable.
+    @discardableResult
+    private func send(_ json: String?, expectsAnswer: Bool = true, showError: Bool = true) -> Bool {
+        guard let json else { return false }
         guard let session, session.activationState == .activated, session.isReachable else {
             if showError { showLocalError(String(localized: "iPhone not reachable. Nothing was sent.")) }
-            return
+            return false
         }
         if expectsAnswer { waitingSince = Date() }
         session.sendMessage([Self.eventKey: json], replyHandler: nil) { error in
@@ -169,6 +266,7 @@ final class WatchSession: NSObject, ObservableObject {
                 if showError { self.showLocalError(String(localized: "Not sent: \(error.localizedDescription)")) }
             }
         }
+        return true
     }
 
     private func showLocalError(_ text: String) {
@@ -259,6 +357,19 @@ final class WatchSession: NSObject, ObservableObject {
             showDoneBriefly()
         case "ContactingMaster":
             waitingSince = Date()
+        case "CgmAlarm":
+            if let value = try? decoder.decode(CgmAlarm.self, from: data) {
+                show(WatchAlarm(cgm: value, at: Date()), vibrationSeconds: value.vibrationSeconds)
+            }
+        case "CgmAlarmCancel":
+            if let id = object["id"] as? String { remove(alarmId: WatchAlarm.cgmId(id)) }
+        case "AlarmRinging":
+            if let value = try? decoder.decode(PhoneAlarm.self, from: data) {
+                show(WatchAlarm(phone: value, at: Date()), vibrationSeconds: Self.phoneAlarmVibration)
+                repeatPhoneAlarm()
+            }
+        case "AlarmStopped":
+            remove(alarmId: WatchAlarm.phoneId)
         default:
             break // Data the Apple Watch does not use (tiles, scenes, watch faces of Wear OS)
         }

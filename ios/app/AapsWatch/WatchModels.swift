@@ -261,3 +261,98 @@ enum Command {
 
     static var nowMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 }
+
+// MARK: Alarms
+
+/// A CGM alarm of the phone (Kotlin `EventData.CgmAlarm`). Sent again for each reminder.
+struct CgmAlarm: Decodable {
+    let id: String
+    let title: String
+    let message: String
+    /// How long the watch vibrates; 0 for an alarm with the sound "none".
+    let vibrationSeconds: Int
+    let urgent: Bool
+}
+
+/// Another alarm that rings on the phone (Kotlin `EventData.AlarmRinging`), for example a failed bolus
+/// or "Pump unreachable". `canMute`: the phone can mute it for 5 minutes, otherwise only silence it.
+struct PhoneAlarm: Decodable {
+    let timeStamp: Int64
+    let title: String
+    let status: String
+    let canMute: Bool
+}
+
+/// An alarm the open watch app shows. iOS forwards the phone's notification only while the watch app is
+/// not in front, so the app shows the phone's alarms itself while it is open.
+struct WatchAlarm: Identifiable, Equatable {
+
+    enum Kind: Equatable {
+        /// Answered with Acknowledge; `id` is the phone's `CgmAlarmType.id`.
+        case cgm(id: String)
+        /// Answered with Silence, and Mute 5 min when the phone allows it.
+        case phone(canMute: Bool)
+    }
+
+    let kind: Kind
+    let title: String
+    let message: String
+    let urgent: Bool
+    /// When it came (again). An alarm whose cancel was lost goes away by itself after `maxAge`.
+    let receivedAt: Date
+
+    /// The phone's CGM alarm id, or "phone" for the one other alarm the phone shows at a time.
+    var id: String {
+        switch kind {
+        case .cgm(let id): return Self.cgmId(id)
+        case .phone: return Self.phoneId
+        }
+    }
+
+    static func cgmId(_ phoneId: String) -> String { "cgm." + phoneId }
+    static let phoneId = "phone"
+
+    /// The phone repeats a CGM alarm with each reminder, and Android watches repeat a phone alarm for
+    /// 5 minutes. Nothing new for this long: the cancel was lost (the app was not reachable then).
+    static let maxAge: TimeInterval = 20 * 60
+
+    func isExpired(now: Date) -> Bool { now.timeIntervalSince(receivedAt) > Self.maxAge }
+
+    init(cgm: CgmAlarm, at date: Date) {
+        kind = .cgm(id: cgm.id)
+        title = cgm.title
+        message = cgm.message
+        urgent = cgm.urgent
+        receivedAt = date
+    }
+
+    init(phone: PhoneAlarm, at date: Date) {
+        kind = .phone(canMute: phone.canMute)
+        title = phone.title
+        message = phone.status
+        // The phone sends these for its urgent alarms only (a failed bolus, the pump out of reach).
+        urgent = true
+        receivedAt = date
+    }
+}
+
+/// The alarms shown, newest first. A new alarm of the same id takes the place of the old one.
+struct WatchAlarmList: Equatable {
+
+    private(set) var alarms: [WatchAlarm] = []
+
+    var current: WatchAlarm? { alarms.first }
+
+    mutating func add(_ alarm: WatchAlarm) {
+        alarms.removeAll { $0.id == alarm.id }
+        alarms.insert(alarm, at: 0)
+    }
+
+    mutating func remove(id: String) {
+        alarms.removeAll { $0.id == id }
+    }
+
+    mutating func removeExpired(now: Date) {
+        alarms.removeAll { $0.isExpired(now: now) }
+    }
+}

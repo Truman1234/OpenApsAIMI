@@ -34,6 +34,64 @@ struct MainView: View {
         .overlay {
             if session.showDone { DoneView() }
         }
+        // Last, so an alarm covers everything else, also a bolus progress.
+        .overlay {
+            if let alarm = session.alarms.current { AlarmView(alarm: alarm, more: session.alarms.alarms.count - 1) }
+        }
+    }
+}
+
+/// An alarm of the phone while the watch app is open (iOS forwards the phone's notification only while
+/// the app is not in front). The phone decides what rings and when it ends; the watch shows it and
+/// sends the answer back: Acknowledge for a CGM alarm, Silence (and Mute 5 min when the phone can) for
+/// another alarm. Hide only clears this screen; the phone keeps ringing.
+private struct AlarmView: View {
+
+    @EnvironmentObject private var session: WatchSession
+    let alarm: WatchAlarm
+    /// Other alarms waiting behind this one.
+    let more: Int
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                Image(systemName: alarm.urgent ? "exclamationmark.triangle.fill" : "bell.fill")
+                    .font(.title2)
+                    .foregroundStyle(alarm.urgent ? .red : .orange)
+                Text(alarm.title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                if !alarm.message.isEmpty {
+                    Text(alarm.message)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                }
+                Text(alarm.receivedAt, style: .time)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                switch alarm.kind {
+                case .cgm:
+                    Button("Acknowledge") { session.acknowledge(alarm) }
+                        .tint(alarm.urgent ? .red : .orange)
+                case .phone(let canMute):
+                    Button("Silence") { session.acknowledge(alarm) }
+                        .tint(.red)
+                    if canMute {
+                        Button("Mute \(WatchSession.muteMinutes) min") { session.mute(alarm) }
+                    }
+                }
+                Button("Hide") { session.hide(alarm) }
+                    .font(.footnote)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                if more > 0 {
+                    Text("\(more) more").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
     }
 }
 
