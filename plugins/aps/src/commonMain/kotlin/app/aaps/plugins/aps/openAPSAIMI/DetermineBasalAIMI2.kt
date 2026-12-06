@@ -4275,6 +4275,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun recentSteps180() = recentSteps180Minutes ?: 0
                 override fun setTargetBg(value: Float) { targetBg = value }
                 override fun targetBg() = this@DetermineBasalaimiSMB2.targetBg
+                override fun risingTargetFloorMgdl() = preferences.get(DoubleKey.OApsAIMIRisingTargetFloorMgdl)
             },
             manualBoostActive = work.manualBoostActive,
         )

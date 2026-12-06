@@ -469,6 +469,22 @@ enum class DoubleKey(
         summary = KeysStrings.pref_summary_aimi_hyper_deep_dev,
         dependency = BooleanKey.OApsAIMIHyperTrajectoryRelease,
     ),
+    /**
+     * Lowest target AIMI may use while glucose rises (predicted BG >= 120 and combined delta > 3).
+     *
+     * 0 keeps the built-in floor: 90 mg/dL (70 from 12 to 14 h and from 20 to 21 h), 110 in honeymoon.
+     * A value above 0 can only raise that floor, and never above the profile target, see
+     * `aimiRisingTargetFloor`. The default 0 doses exactly as before this key existed.
+     */
+    OApsAIMIRisingTargetFloorMgdl(
+        key = "key_aimi_rising_target_floor_mgdl",
+        defaultValue = 0.0,
+        min = 0.0,
+        max = 130.0,
+        title = KeysStrings.pref_title_aimi_rising_target_floor,
+        summary = KeysStrings.pref_summary_aimi_rising_target_floor,
+        unitType = UnitType.MGDL,
+    ),
     OApsAIMIMaxMultiplier(key = "OApsAIMIMaxMultiplier", defaultValue = 1.6, min = 1.0, max = 2.5, title = KeysStrings.pref_title_oaps_aimi_max_multiplier), // max basal multiplier vs profile
     AimiUamConfidence(key = "AIMI_UAM_CONFIDENCE", defaultValue = 0.5, min = 0.0, max = 1.0, title = KeysStrings.pref_title_aimi_uam_confidence),
     OApsAIMILastEstimatedCarbs(key = "OApsAIMILastEstimatedCarbs", defaultValue = 0.0, min = 0.0, max = 300.0, title = KeysStrings.pref_title_oaps_aimi_last_estimated_carbs), // Meal Advisor Estimate
