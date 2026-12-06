@@ -296,20 +296,26 @@ class Libre3GattClientAndroid(context: Context) : Libre3GattClient {
     }
 
     override fun write(characteristic: String, payload: ByteArray) {
+        refuseControlChannel(characteristic)
         // One piece at a time. Android refuses a second write while the first is still running.
         for (piece in Libre3BleFraming.fragmentForWrite(payload)) writeOnce(characteristic, piece)
     }
 
     override fun writeRaw(characteristic: String, payload: ByteArray) {
+        refuseControlChannel(characteristic)
         writeOnce(characteristic, payload)
     }
 
-    private fun writeOnce(characteristic: String, bytes: ByteArray) {
-        val gattRef = gatt ?: return
-        val target = findCharacteristic(gattRef, characteristic) ?: return
+    override fun writeBackfillRequest(frame: ByteArray): Boolean =
+        writeOnce(Libre3BluetoothUuids.PATCH_CONTROL, frame)
+
+    /** @return true when the sensor confirmed the write. */
+    private fun writeOnce(characteristic: String, bytes: ByteArray): Boolean {
+        val gattRef = gatt ?: return false
+        val target = findCharacteristic(gattRef, characteristic) ?: return false
         startOperation()
-        if (!writeCharacteristicCompat(gattRef, target, bytes)) return
-        waitForOperation(OPERATION_TIMEOUT_MS)
+        if (!writeCharacteristicCompat(gattRef, target, bytes)) return false
+        return waitForOperation(OPERATION_TIMEOUT_MS)
     }
 
     override fun awaitNotifyRaw(characteristic: String, timeoutMs: Long): ByteArray? =

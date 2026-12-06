@@ -1,6 +1,11 @@
 # Libre 3: fetch missed readings after a reconnect (backfill) - plan
 
-Status: plan only. No code yet. Needs a decision from Christian first (see "Safety decision").
+Status (2026-12-06):
+
+- Step 1 (embedded 5 minute value, no write) runs on the phone since 2026-12-03 and has filled gaps.
+- Christian allowed the narrow exception for steps 2-4 (two backfill requests on the control
+  channel, nothing else). Steps 2-4 are written (`plugins/libre3/.../backfill/`), not yet confirmed
+  on a real sensor. See "As built" below.
 
 ## Why
 
@@ -54,7 +59,7 @@ RoundWhiteDiscKit is new: if we port from it, it needs a NOTICE entry with its M
   1.5 seconds (at most 15 seconds) before the clinical request.
 - Clinical only for the last 30 minutes, so a long outage does not flood AAPS with 1-minute values.
 
-## Safety decision (needs Christian)
+## Safety decision (decided: allowed, only the two requests)
 
 `Libre3DisconnectPolicy` says the driver never writes to the control channel, for any reason. The
 reason is real: the same channel takes `05 00 00 00 00 00 00`, which ends the sensor for good.
@@ -97,3 +102,30 @@ Step 1 needs no write at all.
 - De-duplication: live wins, the same lifeCount twice gives one row.
 - The guard test for the command type.
 - On the phone: AAPS closed for 10 minutes, then opened; the gap must close.
+
+## As built (steps 2-4, 2026-12-06)
+
+- `Libre3BackfillCommand`: private constructor, only `historical(from)` and `clinical(from)`.
+  `checkedPlaintext()` checks the 7 bytes again; `isBackfillRequest` is checked once more in
+  `Libre3BleSession.sendBackfillRequest` right before encryption. Lifecount is 2 bytes plus two zero
+  bytes, as in RoundWhiteDiscKit (same bytes as "4 bytes little endian" for every real lifecount).
+- Write frame: 7 bytes sealed with the session key, kind `KIND_0`, outbound number counting from 1
+  per session, then the number as 2 bytes (13 bytes). Same as LibreLoop `issueBackfill`.
+- `Libre3GattClient.writeBackfillRequest` is the only way to `PATCH_CONTROL`. `write` and
+  `writeRaw` refuse that channel (`refuseControlChannel`).
+- `Libre3BackfillPlanner` (pure, tested): after the first usable live reading of a session.
+  - No gap (last stored lifecount = live - 1): nothing is sent.
+  - Historical from (last stored - 10), at most 180 back, never 0. Left out when the gap is newer
+    than 17 minutes (the sensor has no 5 minute value for it yet).
+  - Clinical for the last 30 minutes after 1.5 s without a page (at most 15 s). 3 tries, 2 s and
+    4 s apart. All 1 minute values are kept (the live stream is 1 minute too).
+  - Tail request 22 minutes after the first live reading, **only when a 5 minute slot of the gap is
+    still empty**. Usually step 1 has filled the tail by then, so no write is made.
+  - At most 3 failed requests per session, then nothing until the next session.
+  - Only the production slot. A pre-soak sensor is never asked.
+- The read loop handles `HISTORIC_DATA` and `CLINICAL_DATA`. Values go through
+  `Libre3BackfillValue.toSampleOrNull` (start time known, shown range, warm-up and end, older than
+  the newest live reading) and then the same `onHistoricalGlucose` path as step 1.
+- The plugin now asks the database before it inserts a stored value: any reading within 30 s means
+  no insert, so a live reading is never overwritten.
+- Log marker `LIBRE3_BACKFILL`: plan start, every request (`written=true/false`), every page, plan end.

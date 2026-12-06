@@ -16,8 +16,7 @@ interface Libre3GattClient {
     /**
      * Drops the link and nothing else.
      *
-     * There is no method here to write a command to the sensor's control channel, and there must
-     * not be one in this version. See `Libre3DisconnectPolicy`.
+     * No command is written to the sensor when a link ends. See `Libre3DisconnectPolicy`.
      */
     fun disconnect()
 
@@ -59,6 +58,20 @@ interface Libre3GattClient {
     fun writeRaw(characteristic: String, payload: ByteArray)
 
     /**
+     * Writes one sealed backfill request to the control channel (`PATCH_CONTROL`), with a response.
+     *
+     * This is the only way to that channel. [write] and [writeRaw] refuse it, see
+     * [refuseControlChannel]. The frame is built and checked by `Libre3BleSession.sendBackfillRequest`,
+     * which can only make the two backfill requests, so nothing else, and above all not the command
+     * that ends the sensor, can be sent through here.
+     *
+     * Default is to write nothing and say so, for a test link that has no control channel.
+     *
+     * @return true when the sensor confirmed the write.
+     */
+    fun writeBackfillRequest(frame: ByteArray): Boolean = false
+
+    /**
      * Waits for one message piece exactly as the sensor sent it.
      *
      * The command channel answers in single pieces that must not be touched, because the first
@@ -88,4 +101,16 @@ interface Libre3GattClient {
      *   piece as sent. Null when the wait ran out or the link dropped.
      */
     fun awaitDataPlaneNotify(timeoutMs: Long): Pair<String, ByteArray>?
+}
+
+/**
+ * Stops a general write from reaching the control channel of the sensor.
+ *
+ * That channel also takes the command that ends a sensor for good, so only
+ * [Libre3GattClient.writeBackfillRequest] may write to it.
+ */
+fun refuseControlChannel(characteristic: String) {
+    check(!characteristic.equals(Libre3BluetoothUuids.PATCH_CONTROL, ignoreCase = true)) {
+        "the control channel of the sensor may only take a backfill request"
+    }
 }

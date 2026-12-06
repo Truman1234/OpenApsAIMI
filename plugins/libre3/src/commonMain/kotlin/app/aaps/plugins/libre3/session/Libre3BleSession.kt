@@ -2,12 +2,14 @@ package app.aaps.plugins.libre3.session
 
 import app.aaps.plugins.libre3.Libre3Log
 import app.aaps.plugins.libre3.Libre3LogMarkers
+import app.aaps.plugins.libre3.backfill.Libre3BackfillCommand
 import app.aaps.plugins.libre3.crypto.Libre3AesBlock
 import app.aaps.plugins.libre3.crypto.Libre3CryptoException
 import app.aaps.plugins.libre3.crypto.Libre3DataPlaneCrypto
 import app.aaps.plugins.libre3.crypto.Libre3FirstPairEphemeral
 import app.aaps.plugins.libre3.crypto.Libre3FirstPairMaterial
 import app.aaps.plugins.libre3.crypto.Libre3FirstPairPhase5Source
+import app.aaps.plugins.libre3.crypto.Libre3PacketKind
 import app.aaps.plugins.libre3.crypto.Libre3PhoneCert
 import app.aaps.plugins.libre3.crypto.Libre3RandomSource
 import app.aaps.plugins.libre3.crypto.Libre3SensorCert
@@ -63,6 +65,12 @@ class Libre3BleSession(
 
     @Volatile
     private var dataPlane: Libre3DataPlaneCrypto? = null
+
+    /**
+     * Number of the last request this phone wrote in the running session. It goes into the nonce,
+     * so it must count up from 1 in every new session. Only touched on the driver's one thread.
+     */
+    private var outboundSequence = 0
 
     /** What came out of a session attempt. */
     sealed interface Result {
@@ -198,6 +206,7 @@ class Libre3BleSession(
         // blocking one. Only the pairing key above has to be on the disk before we go on.
         store.saveSessionKeys(material.kEnc, material.ivEnc)
         dataPlane = Libre3DataPlaneCrypto(material.kEnc, material.ivEnc)
+        outboundSequence = 0
 
         // Only now. The sensor looks at all seven before it starts sending.
         if (!armDataChannels()) {
@@ -330,7 +339,38 @@ class Libre3BleSession(
      */
     private fun clearSessionState() {
         dataPlane = null
+        outboundSequence = 0
         glucoseFrames.reset()
+    }
+
+    /**
+     * Asks the sensor for stored values. The one and only write to the control channel.
+     *
+     * This is the narrow exception to "never write to the control channel" that the owner of this fork allowed
+     * for the backfill: a [Libre3BackfillCommand] can only be a historical or a clinical request,
+     * its bytes are checked again here right before they are encrypted, and the link has no other
+     * way to reach that channel (`Libre3GattClient.writeBackfillRequest`).
+     *
+     * Wire shape, from LibreLoop `LibreLoopSensorMonitor.issueBackfill`: the 7 bytes sealed with the
+     * session key as packet kind `KIND_0` and the next outbound number, then that number as two
+     * bytes, low byte first. 13 bytes in all.
+     *
+     * ⚠️ ASYNC IMPACT: blocks the driver's thread until the sensor confirmed the write or the wait ran
+     * out. Must only be called from the read loop, so that no other operation runs at the same time.
+     *
+     * @return true when the sensor confirmed the write.
+     */
+    fun sendBackfillRequest(command: Libre3BackfillCommand): Boolean {
+        val crypto = dataPlane ?: return false
+        val plaintext = command.checkedPlaintext()
+        check(Libre3BackfillCommand.isBackfillRequest(plaintext)) { "only a backfill request may go to the control channel" }
+        outboundSequence = (outboundSequence + 1) and 0xFFFF
+        val sequence = outboundSequence
+        val sealed = crypto.encrypt(plaintext, sequence, Libre3PacketKind.KIND_0)
+        val frame = sealed + byteArrayOf((sequence and 0xFF).toByte(), ((sequence shr 8) and 0xFF).toByte())
+        val ok = gatt.writeBackfillRequest(frame)
+        Libre3Log.i("${Libre3LogMarkers.BACKFILL}: request $command seq=$sequence written=$ok")
+        return ok
     }
 
     /** The crypto of the running session, or null when no session is up. */
@@ -339,13 +379,15 @@ class Libre3BleSession(
     /**
      * Ends the session.
      *
-     * Link level only. No command is written to the sensor, whatever the reason.
+     * Link level only. No command is written to the sensor, whatever the reason. The backfill
+     * requests are not an exception here: they are only sent while a session runs, never to end one.
      */
     fun close(reason: Libre3DisconnectPolicy.Reason) {
         check(!Libre3DisconnectPolicy.mayWriteSensorCommand(reason)) {
             "no reason may ever write a command to the sensor"
         }
         dataPlane = null
+        outboundSequence = 0
         // A piece of a message left over from this link must never be joined to a piece from the
         // next one.
         glucoseFrames.reset()

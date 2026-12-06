@@ -134,7 +134,7 @@ Plan im Repo: `_docs/libre3_backfill_plan.md`. Entschieden: eigener Kotlin-Treib
 - Erledigt 06.12.: Status, Entscheidung und Bauweise stehen in `_docs/libre3_backfill_plan.md` („As built“), PR #18.
 
 ### L-3 Backfill Stufe 2: historische Abfrage
-- Stand 06.12.: gebaut (PR #18, offen), Build + 46 Tests auf dem Mac grün (Android + iOS-Simulator), noch nicht am echten Sensor bestätigt. Prüfen am iPhone: Log-Marker `LIBRE3_BACKFILL`.
+- Stand 06.12.: gebaut (PR #18 gemergt 06.12.), Build + 46 Tests auf dem Mac grün (Android + iOS-Simulator), noch nicht am echten Sensor bestätigt. Prüfen am iPhone: Log-Marker `LIBRE3_BACKFILL`.
 - Einmal pro Sitzung nach `session up` und dem ersten Live-Wert: `01 00 01 <lifeCount LE>` ab (letzter gespeicherter lifeCount − 10), höchstens 180 zurück.
 - Seiten auf `HISTORIC_DATA` parsen (Start-lifeCount, dann 2-Byte-Werte im 5er-Abstand), fehlende lifeCounts einfügen.
 - Sicherheitsrahmen (genehmigte Ausnahme): geschlossener Typ mit genau zwei Befehlen, Byteprüfung vor dem Verschlüsseln (erstes Byte `01`, zweites `00` oder `01`), Guard-Test über alle Eingaben, eine schmale Methode in `Libre3GattClient`, `mayWriteSensorCommand` für Sitzungsende bleibt `false`.
