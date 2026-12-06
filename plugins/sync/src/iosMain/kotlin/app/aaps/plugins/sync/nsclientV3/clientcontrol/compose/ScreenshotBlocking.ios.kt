@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplication
@@ -20,6 +21,7 @@ import platform.UIKit.UIViewAutoresizingFlexibleHeight
 import platform.UIKit.UIViewAutoresizingFlexibleWidth
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
+import platform.UIKit.systemBackgroundColor
 import platform.darwin.NSObjectProtocol
 
 /**
@@ -85,6 +87,7 @@ private fun appWindows(): List<UIWindow> =
         .flatMap { scene -> scene.windows.mapNotNull { it as? UIWindow } }
 
 /** Puts a plain view over the whole [window], above everything in it, and returns that view. */
+@OptIn(ExperimentalForeignApi::class)
 private fun coverWindow(window: UIWindow): UIView {
     val cover = UIView(frame = window.bounds)
     cover.backgroundColor = UIColor.systemBackgroundColor
