@@ -1,6 +1,5 @@
 package app.aaps.ui.activities
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.alerts.EatReminder
@@ -34,22 +32,22 @@ import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.stringResource
 
 /**
- * Modal-style screen rendered over a scrim by [ErrorActivity] when an urgent alarm fires.
+ * Modal-style screen rendered over a scrim when an urgent alarm fires: by `ErrorActivity` on
+ * Android, and over the whole app by `AapsAppHost` on iOS.
  * Displays the alarm title/status and three actions, each saying what it does: mute for 5 minutes
  * (+5 min for the "time to eat" timer), silence, and silence and close.
  *
- * Audio (MediaPlayer + volume ramp) is owned by [ErrorActivity] itself — the [onStart]
- * callback fires once on first composition so the activity can begin playback when the
- * screen is shown.
+ * Audio is owned by the caller — the [onStart] callback fires once on first composition so the
+ * Android activity can begin playback when the screen is shown.
  *
- * @see ErrorScreenPreview
- * @see ErrorScreenShortPreview
+ * [appIcon] draws the app icon badge. A slot, because Android draws it from a drawable id and iOS
+ * from the bundle icon.
  */
 @Composable
 fun ErrorScreen(
     title: String,
     status: String,
-    appIcon: Int,
+    appIcon: @Composable (Modifier) -> Unit,
     onOk: () -> Unit,
     onMute: () -> Unit,
     onMute5Min: () -> Unit,
@@ -106,11 +104,7 @@ fun ErrorScreen(
                             )
                             .padding(2.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = appIcon),
-                            contentDescription = "App icon",
-                            modifier = Modifier.size(20.dp)
-                        )
+                        appIcon(Modifier.size(20.dp))
                     }
                 }
 
