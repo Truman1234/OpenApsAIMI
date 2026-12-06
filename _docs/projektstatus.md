@@ -49,7 +49,7 @@ Empfohlene Reihenfolge:
 2. L-1 Libre-3-Nachtlog zu Korrektur D auswerten.
 3. T-1 Floor-Branch bauen, Wert setzen, Notiz setzen.
 4. T-2 Tuning-Vergleich am Sonntag 06.12., 9 Uhr.
-5. W-2 Watch-Statistik-Seite (6.7): gemergt (PR #4, PR #7), Build und Test auf der Uhr offen.
+5. W-2 Watch-Statistik-Seite (6.7): gemergt (PR #4, PR #7), lädt auf der Uhr; Werteabgleich offen.
 6. L-3 Libre-Backfill Stufe 2.
 7. L-4 und L-5 Backfill Stufen 3 und 4.
 8. W-3 bis W-8 restliche Watch-Punkte.
@@ -70,7 +70,8 @@ Grundsätze: watchOS 26 oder neuer, nur Target AAPS (nicht AAPS2), bei DKA `CRIT
 - Fertig, wenn: der Hinweis auf jedem Weg zur Seite (Menü, DKA-Mitteilung, Suche) erscheint.
 
 ### W-2 Statistik-Seite auf der Uhr (6.7)
-- Status: gebaut am 05.12., PR #4 am 05.12. in den Watch-Branch gemergt (`cc0ecf29d7`), per PR #7 auch im Arbeitsbranch (`2310b40d5b`). Noch nicht kompiliert (Cloud ohne Xcode/Android-SDK) und nicht auf der Uhr getestet.
+- Status: gebaut am 05.12., PR #4 am 05.12. in den Watch-Branch gemergt (`cc0ecf29d7`), per PR #7 auch im Arbeitsbranch (`2310b40d5b`). Am 05.12. gebaut, die Seite lädt auf der echten Uhr. Offen: Werte mit der AAPS-Statistik auf dem iPhone abgleichen.
+- Nachtrag 05.12.: Die Detailseite zeigte „Basal 11,50 U/h“. Das war die TBR des iPhone-Loops (virtuelle Pumpe), keine Fehlanzeige. Jetzt getrennt: „TBR 11,50 U/h · 520 %“ und „Profile basal“ darunter (`Status.tempBasalRate`, `profileBasalRate`), PR #8 (Watch-Branch) und PR #10 (Arbeitsbranch), gemergt, ungebaut.
 - Inhalt: neue dritte Seite (nach Details, vor Geräte-Alter).
   - TIR heute und 7 Tage als farbiger Balken (tief rot, im Bereich grün, hoch gelb), dazu Prozent tief/hoch, Ø BZ und CV.
   - TDD der letzten 7 Tage als Balkendiagramm (Basal blau, Bolus orange, gestapelt), Durchschnitt als gestrichelte Linie, heute und Ø als Zahl.
@@ -228,7 +229,8 @@ Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md`
 |---|---|---|
 | 05.12. | Live Activity: TIR/TDD heute, Eventual BG, DKA (Schalter), gemergt, ungebaut | PR #6 |
 | 05.12. | Prüfliste LA-W4 gemergt; Live Activity läuft auf dem iPhone | PR #3 |
-| 05.12. | Watch-Statistik-Seite (TIR, Ø BZ, CV, TDD 7 Tage) in Watch- und Arbeitsbranch gemergt, ungebaut | PR #4, #7 |
+| 05.12. | Watch: TBR und Profilbasal getrennt angezeigt, gemergt, ungebaut | PR #8, #10 |
+| 05.12. | Watch-Statistik-Seite (TIR, Ø BZ, CV, TDD 7 Tage) gemergt, lädt auf der Uhr | PR #4, #7 |
 | 04.12. | Upstream 27.11. bis 03.12. eingemergt, 3 Overview-Konflikte gelöst, Builds OK | PR #1 |
 | 04.12. | AIMI: UAM-Modell an (10:03), Stack-Bremsen an (ca. 11:35) | Einstellungen |
 | 04.12. | Einstellung Ziel-Untergrenze im Anstieg committet (lokal) | `e2a0341a79` |
