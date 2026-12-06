@@ -223,6 +223,26 @@ the DKA risk of the AIMI guard.
 - Tests: `LiveActivityExtrasTest` and one new case in `LiveActivityPublisherTest` (iosTest).
 - Texts: English in `values/strings.xml`; German comes with the translation step (W9).
 
+## Fork step W8/W9 as built (Truman1234, December 2026)
+
+- **Widgets set up per widget.** `AapsHomeWidget` uses `AppIntentConfiguration` with
+  `AapsWidgetConfigIntent` (long press, "Edit widget"): loop/profile/target chips, IOB and COB, time in
+  range today, total insulin today, eventual glucose, low DKA risk, chart on/off and 1, 2 or 3 hours.
+  Same `kind` as before, so widgets already placed stay and get the defaults. Display only; nothing in
+  the setup changes therapy. The watch complications keep the static `AapsWidgetProvider`; both
+  providers share `AapsWidgetProvider.timelineEntries(at:)`, so the stale entry is the same.
+- **Extras in the widget file.** `HomeWidgetPublisher` saves every extra that has a value
+  (`LiveActivityExtrasBuilder` with all switches on); each widget filters. Extras are drawn only while
+  the reading is fresh. Without a chip panel the medium widget shows the chart instead.
+- **DKA from WARNING always.** `LiveActivityExtrasRules.dkaShown(snapshot, switchedOn)`: with the
+  switch off, WARNING and CRITICAL are still shown, on the Live Activity and on every widget. The
+  switch adds WATCH.
+- **German texts** for the Live Activity settings in `plugins/sync/.../values-de-rDE/strings_ios_fork.xml`,
+  outside Crowdin's `strings.xml`. The widget setup texts are English (the extension cannot read the
+  Kotlin strings).
+- Not done: prediction lines (W7) wait for a decision on where they come from; the phone that shows
+  them is not the phone that loops.
+
 ## By hand in Xcode
 
 Add the Widget Extension target to both apps (AAPS and AAPS2), signing and profiles for each

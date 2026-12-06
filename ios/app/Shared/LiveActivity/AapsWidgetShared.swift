@@ -58,8 +58,14 @@ struct AapsWidgetProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<AapsWidgetEntry>) -> Void) {
-        let now = Date()
-        let first = Self.load(at: now)
+        let (entries, rereadAt) = Self.timelineEntries(at: Date())
+        completion(Timeline(entries: entries, policy: .after(rereadAt)))
+    }
+
+    /// The entries of one timeline and when WidgetKit should read the file again. Shared with the
+    /// configurable home widget provider (AapsHomeWidget.swift), so both turn stale the same way.
+    static func timelineEntries(at now: Date) -> (entries: [AapsWidgetEntry], rereadAt: Date) {
+        let first = load(at: now)
         var entries = [first]
         // A second entry at the moment the reading turns old, so the widget greys it out on time
         // without a reload.
@@ -69,7 +75,7 @@ struct AapsWidgetProvider: TimelineProvider {
                 entries.append(AapsWidgetEntry(date: staleDate, state: state, details: first.details))
             }
         }
-        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.rereadAfter))))
+        return (entries, now.addingTimeInterval(rereadAfter))
     }
 
     static func load(at date: Date) -> AapsWidgetEntry {
