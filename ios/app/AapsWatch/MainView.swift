@@ -69,12 +69,22 @@ private struct GlucosePage: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
+            let status = session.status
+            let aimi = status?.aimiModeText(now: context.date)
+            let tt = status?.tempTargetText(now: context.date, receivedAt: session.statusReceivedAt)
+            let dka = status?.dkaRaised == true
+            // The page does not scroll by itself: a VStack that is too high silently squeezes lines out (with
+            // the DKA banner, the mode and the temp target lines were gone). So the glucose gets smaller when
+            // two or more of these lines show, and the page can scroll as a last resort.
+            let extraLines = (dka ? 1 : 0) + (aimi != nil ? 1 : 0) + (tt != nil ? 1 : 0)
+            let glucoseSize: CGFloat = extraLines >= 2 ? 40 : 52
+            ScrollView {
             VStack(spacing: 4) {
                 if let bg = session.bg {
                     let stale = context.date.timeIntervalSince(bg.date) > 10 * 60
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(bg.sgvString ?? "---")
-                            .font(.system(size: 52, weight: .bold, design: .rounded))
+                            .font(.system(size: glucoseSize, weight: .bold, design: .rounded))
                             .strikethrough(stale)
                             .foregroundStyle(stale ? .gray : bgColor(bg))
                         Text(bg.slopeArrow ?? "")
@@ -89,10 +99,10 @@ private struct GlucosePage: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 } else {
-                    Text("---").font(.system(size: 52, weight: .bold, design: .rounded))
+                    Text("---").font(.system(size: glucoseSize, weight: .bold, design: .rounded))
                     Text("Waiting for the iPhone").font(.footnote).foregroundStyle(.secondary)
                 }
-                if let status = session.status {
+                if let status {
                     HStack {
                         Label(status.iobSum, systemImage: "drop.fill")
                         Spacer()
@@ -107,21 +117,25 @@ private struct GlucosePage: View {
                     }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    if let aimi = status.aimiModeText(now: context.date) {
+                    // DKA first: it is the most important of the three
+                    if dka { DkaBanner(status: status, compact: extraLines >= 2) }
+                    if let aimi {
                         Label(aimi, systemImage: "figure.walk.motion")
                             .font(.caption2)
                             .foregroundStyle(.orange)
+                            .lineLimit(1)
                     }
-                    if let tt = status.tempTargetText(now: context.date, receivedAt: session.statusReceivedAt) {
+                    if let tt {
                         Label(tt, systemImage: "target")
                             .font(.caption2)
                             // Green like the temp target line on the phone dashboards; the mode line above is orange.
                             .foregroundStyle(.green)
+                            .lineLimit(1)
                     }
-                    if status.dkaRaised { DkaBanner(status: status) }
                 }
             }
             .padding(.horizontal, 4)
+            }
         }
     }
 
@@ -174,11 +188,13 @@ private struct HealthLine: View {
 private struct DkaBanner: View {
 
     let status: Status
+    /// One line only, when the page has little room (the mode or temp target lines show too).
+    var compact = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("DKA: \(status.dkaRisk ?? "")").font(.footnote.bold())
-            if let reason = status.dkaReason { Text(reason).font(.caption2).lineLimit(2) }
+            if let reason = status.dkaReason { Text(reason).font(.caption2).lineLimit(compact ? 1 : 2) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(4)
