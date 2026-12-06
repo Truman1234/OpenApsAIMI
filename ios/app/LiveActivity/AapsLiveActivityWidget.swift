@@ -316,18 +316,19 @@ struct MiniChart: View {
     var hours: Double? = nil
     var symbolSize: CGFloat = 16
 
-    var body: some View {
+    /// The readings to draw: all, or the last [hours] counted back from the newest.
+    private func visiblePoints() -> [(Date, Double)] {
         let all = state.chart.compactMap { pair -> (Date, Double)? in
             guard pair.count == 2 else { return nil }
             return (Date(timeIntervalSince1970: pair[0] / 1000), pair[1])
         }
-        let points: [(Date, Double)]
-        if let hours, let newest = all.map(\.0).max() {
-            let from = newest.addingTimeInterval(-hours * 3600)
-            points = all.filter { $0.0 >= from }
-        } else {
-            points = all
-        }
+        guard let hours, let newest = all.map(\.0).max() else { return all }
+        let from = newest.addingTimeInterval(-hours * 3600)
+        return all.filter { $0.0 >= from }
+    }
+
+    var body: some View {
+        let points = visiblePoints()
         let low = state.chartLowMgdl
         let high = state.chartHighMgdl
         Chart {
