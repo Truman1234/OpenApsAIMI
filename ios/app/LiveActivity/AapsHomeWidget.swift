@@ -1,3 +1,4 @@
+import AppIntents
 import Charts
 import SwiftUI
 import WidgetKit
@@ -23,8 +24,9 @@ import WidgetKit
 struct AapsHomeWidget: Widget {
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: AapsWidgetStore.kind, provider: AapsWidgetProvider()) { entry in
-            AapsHomeWidgetView(entry: entry)
+        // The same kind as before, so widgets already on the home screen stay and get the defaults.
+        AppIntentConfiguration(kind: AapsWidgetStore.kind, intent: AapsWidgetConfigIntent.self, provider: AapsHomeWidgetProvider()) { entry in
+            AapsHomeWidgetView(entry: entry.base, config: entry.config)
                 .containerBackground(for: .widget) { Color.black }
         }
         // The widget gallery reads these when the app is installed, before any Kotlin runs, so they
@@ -38,11 +40,117 @@ struct AapsHomeWidget: Widget {
     }
 }
 
+// MARK: - Setup (long press on the widget, "Edit widget")
+
+/// How much of the chart a widget shows. Kotlin sends the last 3 hours.
+enum AapsWidgetChartSpan: Int, AppEnum {
+    case oneHour = 1
+    case twoHours = 2
+    case threeHours = 3
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation { "Chart length" }
+    static var caseDisplayRepresentations: [AapsWidgetChartSpan: DisplayRepresentation] {
+        [.oneHour: "1 hour", .twoHours: "2 hours", .threeHours: "3 hours"]
+    }
+}
+
+/// What one widget shows. Each widget on the home or lock screen has its own copy; the app saves every
+/// value and the widget picks. Only display choices: nothing here changes the therapy.
+///
+/// The DKA risk from WARNING on is shown even when "DKA risk" is off: it needs action. The switch adds
+/// the low risk (WATCH). Like every extra, the risk is only drawn while the reading is fresh.
+///
+/// English only, like the gallery texts: the extension cannot read the Kotlin strings.
+struct AapsWidgetConfigIntent: WidgetConfigurationIntent {
+
+    static var title: LocalizedStringResource { "AAPS widget" }
+    static var description: IntentDescription? { IntentDescription("Choose what the widget shows.") }
+
+    @Parameter(title: "Loop, profile and target", default: true)
+    var showChips: Bool
+
+    @Parameter(title: "IOB and COB", default: true)
+    var showIobCob: Bool
+
+    @Parameter(title: "Time in range today", default: true)
+    var showTir: Bool
+
+    @Parameter(title: "Total insulin today", default: true)
+    var showTdd: Bool
+
+    @Parameter(title: "Eventual glucose", default: false)
+    var showEventual: Bool
+
+    @Parameter(title: "DKA risk also when low", default: true)
+    var showDka: Bool
+
+    @Parameter(title: "Chart", default: true)
+    var showChart: Bool
+
+    @Parameter(title: "Chart length", default: .threeHours)
+    var chartSpan: AapsWidgetChartSpan
+
+    static var parameterSummary: some ParameterSummary {
+        Summary {
+            \.$showChips
+            \.$showIobCob
+            \.$showTir
+            \.$showTdd
+            \.$showEventual
+            \.$showDka
+            \.$showChart
+            \.$chartSpan
+        }
+    }
+}
+
+extension AapsWidgetConfigIntent {
+
+    /// The extra values this widget draws, in Kotlin's order (DKA first). Empty when stale: they are as
+    /// old as the reading.
+    func extras(_ state: AapsActivityAttributes.ContentState, stale: Bool) -> [AapsActivityAttributes.ContentState.Extra] {
+        guard !stale else { return [] }
+        return (state.extras ?? []).filter { extra in
+            switch extra.kind {
+            case "DKA": return showDka || extra.level == "WARNING" || extra.level == "CRITICAL"
+            case "TIR": return showTir
+            case "TDD": return showTdd
+            case "EVENTUAL": return showEventual
+            default: return false
+            }
+        }
+    }
+}
+
+struct AapsHomeEntry: TimelineEntry {
+    let base: AapsWidgetEntry
+    let config: AapsWidgetConfigIntent
+    var date: Date { base.date }
+}
+
+/// The timeline of `AapsWidgetProvider` (same file, same stale entry), with the widget's own setup.
+struct AapsHomeWidgetProvider: AppIntentTimelineProvider {
+
+    func placeholder(in context: Context) -> AapsHomeEntry {
+        AapsHomeEntry(base: AapsWidgetEntry(date: Date(), state: nil, details: nil), config: AapsWidgetConfigIntent())
+    }
+
+    func snapshot(for configuration: AapsWidgetConfigIntent, in context: Context) async -> AapsHomeEntry {
+        AapsHomeEntry(base: AapsWidgetProvider.load(at: Date()), config: configuration)
+    }
+
+    func timeline(for configuration: AapsWidgetConfigIntent, in context: Context) async -> Timeline<AapsHomeEntry> {
+        let (entries, rereadAt) = AapsWidgetProvider.timelineEntries(at: Date())
+        return Timeline(entries: entries.map { AapsHomeEntry(base: $0, config: configuration) }, policy: .after(rereadAt))
+    }
+}
+
 // MARK: - Views
 
 struct AapsHomeWidgetView: View {
 
     let entry: AapsWidgetEntry
+    let config: AapsWidgetConfigIntent
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
@@ -56,6 +164,9 @@ struct AapsHomeWidgetView: View {
     @ViewBuilder
     private func content(_ state: AapsActivityAttributes.ContentState) -> some View {
         let stale = entry.isStale
+        let extras = config.extras(state, stale: stale)
+        let hours = Double(config.chartSpan.rawValue)
+        let hasChart = config.showChart && !state.chart.isEmpty
         switch family {
         case .accessoryInline:
             Label {
@@ -81,33 +192,60 @@ struct AapsHomeWidgetView: View {
                     if !stale {
                         Text(state.deltaText).font(.caption)
                     }
+                    Spacer(minLength: 0)
+                    HomeAgeView(state: state).font(.caption2)
                 }
                 .widgetAccentable()
-                HomeAgeView(state: state).font(.caption)
                 if !stale, let carbsReq = state.carbsReqText {
                     Text(carbsReq).font(.caption2).lineLimit(1)
-                } else {
+                } else if config.showIobCob {
                     HStack(spacing: 6) {
                         LabeledText(label: state.iobLabel, value: state.iobText, stale: stale)
                         LabeledText(label: state.cobLabel, value: state.cobText, stale: stale)
                     }
                     .font(.caption2)
                 }
+                if !extras.isEmpty {
+                    ExtrasRow(extras: extras, font: .caption2)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .systemMedium:
             HStack(alignment: .top, spacing: 10) {
-                GlucosePanel(state: state, stale: stale, date: entry.date, font: .system(size: 44))
-                ChipsPanel(state: state, details: entry.details, stale: stale)
+                VStack(alignment: .leading, spacing: 4) {
+                    GlucosePanel(state: state, stale: stale, date: entry.date, font: .system(size: 44))
+                    Spacer(minLength: 0)
+                    if !config.showChips && config.showIobCob {
+                        IobCobRow(state: state, stale: stale)
+                    }
+                    if !extras.isEmpty {
+                        ExtrasRow(extras: extras)
+                    }
+                }
+                if config.showChips {
+                    ChipsPanel(state: state, details: entry.details, stale: stale, showIobCob: config.showIobCob)
+                } else if hasChart {
+                    MiniChart(state: state, stale: stale, hours: hours, symbolSize: 12)
+                }
             }
         case .systemLarge:
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 HStack(alignment: .top, spacing: 10) {
                     GlucosePanel(state: state, stale: stale, date: entry.date, font: .system(size: 52))
-                    ChipsPanel(state: state, details: entry.details, stale: stale)
+                    if config.showChips {
+                        ChipsPanel(state: state, details: entry.details, stale: stale, showIobCob: config.showIobCob)
+                    } else {
+                        Spacer(minLength: 0)
+                        if config.showIobCob {
+                            IobCobRow(state: state, stale: stale)
+                        }
+                    }
                 }
-                if !state.chart.isEmpty {
-                    HomeChart(state: state, stale: stale)
+                if !extras.isEmpty {
+                    ExtrasRow(extras: extras, font: .subheadline)
+                }
+                if hasChart {
+                    MiniChart(state: state, stale: stale, hours: hours, symbolSize: 18)
                 }
             }
         default:
@@ -115,11 +253,12 @@ struct AapsHomeWidgetView: View {
             VStack(alignment: .leading, spacing: 4) {
                 GlucosePanel(state: state, stale: stale, date: entry.date, font: .system(size: 40))
                 Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    LabeledText(label: state.iobLabel, value: state.iobText, stale: stale)
-                    LabeledText(label: state.cobLabel, value: state.cobText, stale: stale)
+                if config.showIobCob {
+                    IobCobRow(state: state, stale: stale)
                 }
-                .font(.caption2)
+                if !extras.isEmpty {
+                    ExtrasRow(extras: extras)
+                }
                 if !stale, let carbsReq = state.carbsReqText {
                     Text(carbsReq).font(.caption2).foregroundStyle(.orange).lineLimit(1)
                 }
@@ -131,6 +270,21 @@ struct AapsHomeWidgetView: View {
     /// One symbol for the inline lock screen widget, which shows a single picture.
     private static func inlineArrow(_ trend: String?) -> String {
         TrendArrowView.symbol(trend)?.0 ?? "drop"
+    }
+}
+
+/// IOB and COB as label and value, grey and struck out when stale.
+private struct IobCobRow: View {
+
+    let state: AapsActivityAttributes.ContentState
+    let stale: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            LabeledText(label: state.iobLabel, value: state.iobText, stale: stale)
+            LabeledText(label: state.cobLabel, value: state.cobText, stale: stale)
+        }
+        .font(.caption2)
     }
 }
 
@@ -258,6 +412,7 @@ private struct ChipsPanel: View {
     let state: AapsActivityAttributes.ContentState
     let details: AapsWidgetDetails?
     let stale: Bool
+    var showIobCob: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -288,25 +443,27 @@ private struct ChipsPanel: View {
                     stale: stale
                 )
             }
-            HStack(spacing: 8) {
-                Chip(
-                    symbol: "syringe",
-                    text: state.iobText,
-                    color: (details?.iobActive ?? false) ? .blue : .secondary,
-                    colorText: false,
-                    stale: stale
-                )
-                .accessibilityLabel(Text(state.iobLabel))
-                .accessibilityValue(Text(state.iobText))
-                Chip(
-                    symbol: "fork.knife",
-                    text: state.cobText,
-                    color: state.carbsReqText != nil ? .orange : ((details?.cobActive ?? false) ? .yellow : .secondary),
-                    colorText: false,
-                    stale: stale
-                )
-                .accessibilityLabel(Text(state.cobLabel))
-                .accessibilityValue(Text(state.cobText))
+            if showIobCob {
+                HStack(spacing: 8) {
+                    Chip(
+                        symbol: "syringe",
+                        text: state.iobText,
+                        color: (details?.iobActive ?? false) ? .blue : .secondary,
+                        colorText: false,
+                        stale: stale
+                    )
+                    .accessibilityLabel(Text(state.iobLabel))
+                    .accessibilityValue(Text(state.iobText))
+                    Chip(
+                        symbol: "fork.knife",
+                        text: state.cobText,
+                        color: state.carbsReqText != nil ? .orange : ((details?.cobActive ?? false) ? .yellow : .secondary),
+                        colorText: false,
+                        stale: stale
+                    )
+                    .accessibilityLabel(Text(state.cobLabel))
+                    .accessibilityValue(Text(state.cobText))
+                }
             }
             if !stale, let carbsReq = state.carbsReqText {
                 Text(carbsReq).font(.caption2).foregroundStyle(.orange).lineLimit(1)
@@ -378,31 +535,6 @@ private struct SensitivityChip: View {
         .strikethrough(stale)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
-    }
-}
-
-/// The readings of the last 3 hours. Real readings only (Kotlin leaves gaps empty).
-private struct HomeChart: View {
-
-    let state: AapsActivityAttributes.ContentState
-    let stale: Bool
-
-    var body: some View {
-        let points = state.chart.compactMap { pair -> (Date, Double)? in
-            guard pair.count == 2 else { return nil }
-            return (Date(timeIntervalSince1970: pair[0] / 1000), pair[1])
-        }
-        Chart(points.indices, id: \.self) { index in
-            PointMark(
-                x: .value("time", points[index].0),
-                y: .value("glucose", points[index].1)
-            )
-            .symbolSize(14)
-            .foregroundStyle(stale ? Color.gray : Color.white.opacity(0.85))
-        }
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .accessibilityHidden(true)
     }
 }
 

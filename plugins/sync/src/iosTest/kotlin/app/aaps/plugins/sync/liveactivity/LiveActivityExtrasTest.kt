@@ -99,6 +99,15 @@ class LiveActivityExtrasTest {
         assertNull(LiveActivityExtrasRules.dkaShown(null))
         assertNull(LiveActivityExtrasRules.dkaShown(DkaStatusSnapshot("NONE", null, 0L)))
         assertEquals("WARNING", LiveActivityExtrasRules.dkaShown(DkaStatusSnapshot("WARNING", "r", 0L))?.risk)
+        assertEquals("WATCH", LiveActivityExtrasRules.dkaShown(DkaStatusSnapshot("WATCH", "r", 0L))?.risk)
+    }
+
+    @Test
+    fun dkaFromWarningIsShownEvenWithTheSwitchOff() {
+        assertNull(LiveActivityExtrasRules.dkaShown(DkaStatusSnapshot("WATCH", "r", 0L), switchedOn = false))
+        assertNull(LiveActivityExtrasRules.dkaShown(DkaStatusSnapshot("NONE", null, 0L), switchedOn = false))
+        assertEquals("WARNING", LiveActivityExtrasRules.dkaShown(DkaStatusSnapshot("WARNING", "r", 0L), switchedOn = false)?.risk)
+        assertEquals("CRITICAL", LiveActivityExtrasRules.dkaShown(DkaStatusSnapshot("CRITICAL", "r", 0L), switchedOn = false)?.risk)
     }
 
     // ---- JSON ----
