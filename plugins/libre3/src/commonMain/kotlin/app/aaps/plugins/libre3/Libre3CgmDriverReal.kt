@@ -3,6 +3,11 @@ package app.aaps.plugins.libre3
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.core.interfaces.source.SensorSlot
+import app.aaps.plugins.libre3.backfill.Libre3BackfillPlanner
+import app.aaps.plugins.libre3.backfill.Libre3BackfillValue
+import app.aaps.plugins.libre3.backfill.Libre3ClinicalRecord
+import app.aaps.plugins.libre3.backfill.Libre3HistoricalPage
+import app.aaps.plugins.libre3.backfill.toSampleOrNull
 import app.aaps.plugins.libre3.crypto.Libre3FirstPairEphemeral
 import app.aaps.plugins.libre3.gatt.Libre3BluetoothUuids
 import app.aaps.plugins.libre3.gatt.Libre3GattClient
@@ -447,24 +452,39 @@ class Libre3CgmDriverReal(
     ) {
         val crypto = openSession.dataPlaneCrypto() ?: return
         val identity = sensorStore.loadIdentity() ?: return
+        // Only the slot that feeds the loop fills gaps. A pre-soak sensor feeds nothing, so a write
+        // to it would be a risk with no use.
+        val backfill = if (role == SensorSlot.PRODUCTION) {
+            SessionBackfill(Libre3BackfillPlanner(sensorStore.loadLastLifeCount()), identity.wearDurationMinutes)
+        } else {
+            null
+        }
         while (sessionUp) {
             // One stream for all seven channels. Glucose and sensor health arrive mixed, and the
             // health channel is the only thing that speaks during the hour of warm-up, so waiting
-            // on glucose alone would look like a dead session.
-            val event = client.awaitDataPlaneNotify(DATA_WAIT_MS)
+            // on glucose alone would look like a dead session. The wait is cut short when a
+            // backfill step is due, so the step does not have to wait for the next message.
+            val waitMs = backfill?.planner?.msUntilDue(nowMs())?.coerceIn(BACKFILL_MIN_WAIT_MS, DATA_WAIT_MS) ?: DATA_WAIT_MS
+            val event = client.awaitDataPlaneNotify(waitMs)
             // A stop from another thread drops the link, which is what wakes this wait.
             if (!sessionUp) break
-            if (event == null) {
-                if (!client.isConnected()) break
-                continue
-            }
+            if (event == null && !client.isConnected()) break
+            if (backfill != null) runBackfillStep(backfill, openSession)
+            if (event == null) continue
             val (channel, piece) = event
             if (piece.isEmpty()) break
-            val isGlucose = channel == Libre3BluetoothUuids.GLUCOSE_DATA
-            val isPatchStatus = channel == Libre3BluetoothUuids.PATCH_STATUS
-            // Only two channels are read in this version. The others are armed because the sensor
-            // will not send without them, but nothing is made of what they say.
-            if (!isGlucose && !isPatchStatus) continue
+            val kind = when (channel) {
+                Libre3BluetoothUuids.GLUCOSE_DATA  -> ChannelKind.GLUCOSE
+                Libre3BluetoothUuids.PATCH_STATUS  -> ChannelKind.PATCH_STATUS
+                Libre3BluetoothUuids.HISTORIC_DATA -> ChannelKind.HISTORIC
+                Libre3BluetoothUuids.CLINICAL_DATA -> ChannelKind.CLINICAL
+                // The other channels are armed because the sensor will not send without them, but
+                // nothing is made of what they say.
+                else                               -> continue
+            }
+            // History and clinical answers only matter while this session asked for them.
+            if ((kind == ChannelKind.HISTORIC || kind == ChannelKind.CLINICAL) && backfill == null) continue
+            val isGlucose = kind == ChannelKind.GLUCOSE
             // Only the glucose channel arrives in two pieces. Everything else is whole already.
             val whole = openSession.glucoseFrames.feed(piece, isGlucoseChannel = isGlucose) ?: continue
             try {
@@ -473,7 +493,13 @@ class Libre3CgmDriverReal(
                 // after that would fail its own check.
                 val frame = Libre3DataFrame.parse(whole)
                 val plaintext = crypto.decryptTryingAllKinds(frame.encrypted, frame.sequenceNumber).plaintext
-                handlePlaintext(plaintext, isGlucose, identity, sensorStore)
+                when (kind) {
+                    ChannelKind.GLUCOSE, ChannelKind.PATCH_STATUS ->
+                        handlePlaintext(plaintext, isGlucose, identity, sensorStore, backfill)
+
+                    ChannelKind.HISTORIC, ChannelKind.CLINICAL    ->
+                        if (backfill != null) handleBackfillAnswer(plaintext, kind, identity, backfill)
+                }
             } catch (e: Libre3ParseException) {
                 Libre3Log.w("[$slotName] ${Libre3LogMarkers.BG}: unreadable message dropped, ${e.message}")
             } catch (e: Exception) {
@@ -504,6 +530,7 @@ class Libre3CgmDriverReal(
         fromGlucoseChannel: Boolean,
         identity: Libre3SensorIdentity,
         sensorStore: Libre3SensorStore,
+        backfill: SessionBackfill?,
     ) {
         if (!fromGlucoseChannel) {
             if (plaintext.size != Libre3PatchStatusParser.PLAINTEXT_SIZE) return
@@ -526,6 +553,7 @@ class Libre3CgmDriverReal(
         } else {
             identity.wearDurationMinutes
         }
+        backfill?.wearMinutes = wearMinutes
         val clock = Libre3WarmupClock(
             lifeCountMinutes = reading.lifeCount,
             warmupMinutes = identity.warmupMinutes,
@@ -549,6 +577,7 @@ class Libre3CgmDriverReal(
         // Writing it here would raise it for a reading that was then dropped, and that reading
         // could never be offered again.
         watcherSnapshot().forEach { it.onGlucose(sample) }
+        backfill?.let { onLiveForBackfill(it, sample.lifeCount) }
         // Only after the live value passed every check: a sensor that is not in a good state now
         // gives no older value either.
         val historical = reading.historicalSampleOrNull(
@@ -556,8 +585,107 @@ class Libre3CgmDriverReal(
             wearMinutes = wearMinutes.takeIf { it > 0 },
             warmupMinutes = identity.warmupMinutes,
         ) ?: return
+        backfill?.planner?.onCovered(historical.lifeCount)
         watcherSnapshot().forEach { it.onHistoricalGlucose(historical) }
     }
+
+    /** Which data channel a message came from, as far as this driver reads it. */
+    private enum class ChannelKind { GLUCOSE, PATCH_STATUS, HISTORIC, CLINICAL }
+
+    /**
+     * What one session knows about filling its gap. Only touched on [bleExecutor].
+     *
+     * @param wearMinutes the sensor life the latest live reading was checked against. A stored value
+     *   is checked against the same.
+     */
+    private class SessionBackfill(val planner: Libre3BackfillPlanner, var wearMinutes: Int) {
+
+        var newestLiveLifeCount = -1
+
+        /** Life counters already handed on as stored values in this session, so none goes out twice. */
+        val handedOn = HashSet<Int>()
+        var pages = 0
+        var clinicalRecords = 0
+        var lastEndReasonLogged: String? = null
+    }
+
+    private fun onLiveForBackfill(backfill: SessionBackfill, lifeCount: Int) {
+        if (lifeCount > backfill.newestLiveLifeCount) backfill.newestLiveLifeCount = lifeCount
+        val before = backfill.planner.stage
+        backfill.planner.onLiveReading(lifeCount, nowMs())
+        if (before == Libre3BackfillPlanner.Stage.WAIT_FIRST_READING) {
+            Libre3Log.i(
+                "[$slotName] ${Libre3LogMarkers.BACKFILL}: first live lifeCount=$lifeCount, " +
+                    "plan ${backfill.planner.stage}${backfill.planner.endReason?.let { ", $it" } ?: ""}",
+            )
+        }
+    }
+
+    /**
+     * Sends the backfill request that is due, if any. Runs on [bleExecutor] inside the read loop,
+     * so it is the only operation on the link while it waits for the write to be confirmed.
+     */
+    private fun runBackfillStep(backfill: SessionBackfill, openSession: Libre3BleSession) {
+        val planner = backfill.planner
+        try {
+            val command = planner.next(nowMs())
+            if (command != null) {
+                val ok = openSession.sendBackfillRequest(command)
+                planner.onSent(command, ok, nowMs())
+                if (!ok) Libre3Log.w("[$slotName] ${Libre3LogMarkers.BACKFILL}: request $command was not confirmed")
+            }
+        } catch (e: Exception) {
+            // Filling a gap is never worth the session. On iOS an exception that leaves this thread
+            // ends the app, so it is caught here and the plan stops until the next session.
+            planner.stop("stopped after an error, ${e::class.simpleName}: ${e.message}")
+        }
+        val reason = planner.endReason
+        if (reason != null && reason != backfill.lastEndReasonLogged) {
+            backfill.lastEndReasonLogged = reason
+            Libre3Log.i(
+                "[$slotName] ${Libre3LogMarkers.BACKFILL}: plan done, $reason, " +
+                    "pages=${backfill.pages} clinical=${backfill.clinicalRecords} handedOn=${backfill.handedOn.size}",
+            )
+        }
+    }
+
+    /**
+     * A history page or a clinical record. Every usable value that is older than the newest live
+     * reading goes to the watchers as a stored value, once per life counter. The plugin decides
+     * whether it fills a gap or is already in the database.
+     */
+    private fun handleBackfillAnswer(
+        plaintext: ByteArray,
+        kind: ChannelKind,
+        identity: Libre3SensorIdentity,
+        backfill: SessionBackfill,
+    ) {
+        val values: List<Libre3BackfillValue> = if (kind == ChannelKind.HISTORIC) {
+            if (plaintext.size != Libre3HistoricalPage.PLAINTEXT_SIZE) return
+            val page = Libre3HistoricalPage.parse(plaintext)
+            backfill.pages++
+            backfill.planner.onHistoricalPage(nowMs())
+            Libre3Log.i("[$slotName] ${Libre3LogMarkers.BACKFILL}: history page lifeCount ${page.startLifeCount}..${page.endLifeCount}")
+            page.values
+        } else {
+            if (plaintext.size != Libre3ClinicalRecord.PLAINTEXT_SIZE) return
+            backfill.clinicalRecords++
+            listOf(Libre3ClinicalRecord.parse(plaintext).value)
+        }
+        for (value in values) {
+            val sample = value.toSampleOrNull(
+                activatedAtMs = identity.activatedAtMs,
+                wearMinutes = backfill.wearMinutes.takeIf { it > 0 },
+                warmupMinutes = identity.warmupMinutes,
+                newestLiveLifeCount = backfill.newestLiveLifeCount,
+            ) ?: continue
+            backfill.planner.onCovered(sample.lifeCount)
+            if (!backfill.handedOn.add(sample.lifeCount)) continue
+            watcherSnapshot().forEach { it.onHistoricalGlucose(sample) }
+        }
+    }
+
+    private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
     private fun publishWarmup(
         phase: Libre3WarmupState.Phase,
@@ -578,6 +706,9 @@ class Libre3CgmDriverReal(
 
         /** How long one wait for a sensor message lasts before the link is checked again. */
         const val DATA_WAIT_MS = 90_000L
+
+        /** Shortest wait for a sensor message while a backfill step is due, so the loop does not spin. */
+        private const val BACKFILL_MIN_WAIT_MS = 100L
 
         /** Name of the slot that feeds the loop, used in the thread name and in every log line. */
         private const val SLOT_PRODUCTION = "prod"

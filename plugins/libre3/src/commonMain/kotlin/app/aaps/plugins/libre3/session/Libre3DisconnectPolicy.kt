@@ -5,10 +5,14 @@ package app.aaps.plugins.libre3.session
  *
  * The answer is always the same: nothing. Ending a session is a link level action only.
  *
- * The sensor has a command channel that can tell it to stop for good. This version never writes
- * to that channel, for any reason. A stopped sensor cannot be started again, so a bug, a crash or
- * a user simply switching the plugin off must never be able to end a sensor that still had days
- * of life in it.
+ * The sensor has a command channel that can tell it to stop for good. Ending a session never
+ * writes to that channel, for any reason. A stopped sensor cannot be started again, so a bug, a
+ * crash or a user simply switching the plugin off must never be able to end a sensor that still
+ * had days of life in it.
+ *
+ * The one write to that channel that exists at all is the backfill request of a running session
+ * (`Libre3BleSession.sendBackfillRequest`), allowed by the owner of this fork as a narrow exception for the two
+ * requests `01 00 01 ...` and `01 01 01 ...`. It is not reachable from here.
  */
 object Libre3DisconnectPolicy {
 

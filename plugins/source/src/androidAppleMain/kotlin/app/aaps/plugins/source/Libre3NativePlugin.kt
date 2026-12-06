@@ -1010,6 +1010,17 @@ class Libre3NativePlugin @Inject constructor(
         val glucoseValues = listOf(Libre3Ingest.mapToGv(sample))
         ioScope()?.launch {
             if (owner !== productionWatcher) return@launch
+            // A stored value only fills a gap. It must never replace a reading that is already in
+            // the database, a live one above all: the insert would update that row with the older
+            // number. The memory of the ingest gate only holds the latest readings, and a backfill
+            // reaches up to 3 hours back, so the database itself is asked.
+            val window = Libre3Ingest.DEDUP_WINDOW_MS
+            val existing = persistenceLayer.getBgReadingsDataFromTimeToTime(
+                sample.timestampMs - window,
+                sample.timestampMs + window,
+                ascending = true,
+            )
+            if (existing.isNotEmpty()) return@launch
             val result = persistenceLayer.insertCgmSourceData(
                 Sources.Libre3Native,
                 glucoseValues,
@@ -1018,7 +1029,7 @@ class Libre3NativePlugin @Inject constructor(
             )
             aapsLogger.info(
                 LTag.BGSOURCE,
-                "${Libre3LogMarkers.BG}: gap filled from a 5 minute value lifeCount=${sample.lifeCount} " +
+                "${Libre3LogMarkers.BG}: gap filled from a stored value lifeCount=${sample.lifeCount} " +
                     "inserted=${result.inserted.size} updated=${result.updated.size}",
             )
         }

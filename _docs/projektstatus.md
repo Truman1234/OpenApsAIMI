@@ -127,9 +127,10 @@ Plan im Repo: `_docs/libre3_backfill_plan.md`. Entschieden: eigener Kotlin-Treib
 - Offen gelassen: Punkt 3 (Client-Wiederverwendung), weil dafür der gemeinsame Funk-Teil umgebaut werden müsste.
 
 ### L-2 Backfill-Plan aktualisieren
-- `_docs/libre3_backfill_plan.md` steht noch auf „plan only“, obwohl Stufe 1 läuft (24 Lücken gefüllt) und die Ausnahme für Stufen 2 bis 4 genehmigt ist. Status und Entscheidung im Dokument nachtragen.
+- Erledigt 06.12.: Status, Entscheidung und Bauweise stehen in `_docs/libre3_backfill_plan.md` („As built“).
 
 ### L-3 Backfill Stufe 2: historische Abfrage
+- Stand 06.12.: gebaut (Paket `backfill`, PR siehe Verlauf), noch nicht am echten Sensor bestätigt. Prüfen am iPhone: Log-Marker `LIBRE3_BACKFILL`.
 - Einmal pro Sitzung nach `session up` und dem ersten Live-Wert: `01 00 01 <lifeCount LE>` ab (letzter gespeicherter lifeCount − 10), höchstens 180 zurück.
 - Seiten auf `HISTORIC_DATA` parsen (Start-lifeCount, dann 2-Byte-Werte im 5er-Abstand), fehlende lifeCounts einfügen.
 - Sicherheitsrahmen (genehmigte Ausnahme): geschlossener Typ mit genau zwei Befehlen, Byteprüfung vor dem Verschlüsseln (erstes Byte `01`, zweites `00` oder `01`), Guard-Test über alle Eingaben, eine schmale Methode in `Libre3GattClient`, `mayWriteSensorCommand` für Sitzungsende bleibt `false`.
@@ -137,13 +138,16 @@ Plan im Repo: `_docs/libre3_backfill_plan.md`. Entschieden: eigener Kotlin-Treib
 - RoundWhiteDiscKit (MIT) braucht einen NOTICE-Eintrag, falls daraus portiert wird.
 
 ### L-4 Backfill Stufe 3: klinische Abfrage
+- Stand 06.12.: gebaut, noch nicht am Sensor bestätigt.
 - `01 01 01 <lifeCount LE>` für die letzten 30 Minuten, erst wenn 1,5 s (höchstens 15 s) keine historische Seite mehr kam (sonst ATT-Fehler).
 - Datensätze auf `CLINICAL_DATA`: 14 Byte (lifeCount, raw, Wert, historischer Wert).
 
 ### L-5 Backfill Stufe 4: zweite historische Abfrage
+- Stand 06.12.: gebaut, noch nicht am Sensor bestätigt. Wird nur gesendet, wenn nach 22 Minuten noch ein 5-Minuten-Platz der Lücke leer ist.
 - 22 Minuten nach der Wiederverbindung, für den Rest (der Sensor schreibt 5-Minuten-Werte etwa 17 Minuten verspätet).
 
 ### L-6 Tests für den Backfill
+- Stand 06.12.: Befehlsbytes, Guard über alle Eingaben, echter Seiten-Frame (RoundWhiteDiscKit), Ablaufplaner als `commonTest` (laufen auch auf iOS). Offen: eigene Frames mit `LIBRE3_TRACE`, Test am iPhone.
 - Befehlsbytes gegen die drei Testvektoren (`01000105000000`, `01010101000000`, `0100018b030000`).
 - Parser gegen echte Frames (mit `LIBRE3_TRACE` am Sensor aufzeichnen).
 - Deduplizierung: Live-Wert gewinnt, gleicher lifeCount ergibt eine Zeile.

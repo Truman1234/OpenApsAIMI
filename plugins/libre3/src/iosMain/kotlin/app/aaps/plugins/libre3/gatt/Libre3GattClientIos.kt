@@ -518,25 +518,32 @@ internal class Libre3GattClientIos(
     }
 
     override fun write(characteristic: String, payload: ByteArray) {
+        refuseControlChannel(characteristic)
         // One piece at a time, each one confirmed before the next.
         for (piece in Libre3BleFraming.fragmentForWrite(payload)) writeOnce(characteristic, piece)
     }
 
     override fun writeRaw(characteristic: String, payload: ByteArray) {
+        refuseControlChannel(characteristic)
         writeOnce(characteristic, payload)
     }
 
-    private fun writeOnce(characteristic: String, bytes: ByteArray) {
-        val id = linkId ?: return
-        if (linkDown) return
-        opLock.withLock {
+    override fun writeBackfillRequest(frame: ByteArray): Boolean =
+        writeOnce(Libre3BluetoothUuids.PATCH_CONTROL, frame)
+
+    /** @return true when the sensor confirmed the write. */
+    private fun writeOnce(characteristic: String, bytes: ByteArray): Boolean {
+        val id = linkId ?: return false
+        if (linkDown) return false
+        return opLock.withLock {
             val op = startOperation()
             if (!central.write(id, characteristic, bytes, withResponse = true)) {
                 operation = null
                 Libre3Log.w("${Libre3LogMarkers.SESSION}: the sensor has no channel $characteristic")
-                return
+                false
+            } else {
+                waitForOperation(op, OPERATION_TIMEOUT_MS)
             }
-            waitForOperation(op, OPERATION_TIMEOUT_MS)
         }
     }
 
