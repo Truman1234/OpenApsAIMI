@@ -1,6 +1,6 @@
 # Projektstatus OpenApsAIMI (Fork Truman1234)
 
-Stand: 05.12.2026. Diese Datei wird bei jedem Projektfortschritt aktualisiert.
+Stand: 06.12.2026. Diese Datei wird bei jedem Projektfortschritt aktualisiert.
 Die öffentliche Fassung enthält keine Gesundheitsdaten.
 
 ## Inhalt
@@ -158,16 +158,19 @@ Plan im Repo: `_docs/libre3_backfill_plan.md`. Entschieden: eigener Kotlin-Treib
 
 Liste im Repo: `_docs/ios_todo.md`.
 
-### I-1 Nightscout: hängendes Abo
-- `SwiftNsSocket.emitWithAck` nutzt `timingOut(after: 0)`, also keinen Timeout. Kommt das Ack auf `subscribe` nicht, bleibt der Client still hängen, ohne neuen Versuch.
-- Zu tun: Timeout setzen und danach neu abonnieren oder den Socket neu starten.
-- Nebenbei: `reconnect` von socket.io-client-swift auf den Disconnect-Pfad legen, damit `_connected` stimmt. `IosForegroundWatcher` ist da, wird aber nirgends erzeugt (KDoc vorher lesen).
+### I-1 Nightscout: hängendes Abo (gebaut 06.12., PR #21)
+- `SwiftNsSocket.emitWithAck` wartet 15 s auf das Ack zu `subscribe`. Ohne Antwort verbindet sich der Socket neu (`manager.reconnect()`) und abonniert danach erneut.
+- Das `reconnect`-Ereignis von socket.io-client-swift läuft jetzt in den Disconnect-Pfad: `_connected` fällt, REST-Abfrage übernimmt. (`IosForegroundWatcher` war schon verdrahtet.)
+- Mac: iOS-Build, Simulator-Tests (sync 223, shell 129, 0 Fehler) und Xcode-Build grün. Offen: Test am iPhone (Log-Zeile „No answer to subscribe …“ bzw. „disconnect storage event“ nach Netzabbruch).
 
-### I-2 Kopplungs-PIN vor Screenshots schützen
-- Fenster bei `willResignActive` abdecken (App-Umschalter-Bild) und die vorhandene Warnung (`screenshotsBlocked` in `AuthorizedClientsScreen`) zeigen, wenn kein Schutz besteht.
+### I-2 Kopplungs-PIN vor Screenshots schützen (gebaut 06.12., PR #21)
+- Apple bietet keine Sperre für Screenshots. Daher, solange PIN oder QR-Code zu sehen sind: Fenster bei `willResignActive` abdecken (App-Umschalter), Code verbergen bei Bildschirmaufnahme/Spiegelung (`UIScreen.isCaptured`), Warnung „Screenshots nicht gesperrt“, nach einem Screenshot Hinweis zum Löschen.
+- Offen: Test am iPhone (App-Umschalter, Bildschirmaufnahme, Screenshot).
 
-### I-3 Vollbild-Alarme
-- `IosUiInteraction.runAlarm` schreibt nur ins Log. Der Ton geht bereits (`IosAlarmSoundPlayer`). Es fehlt die Vollbild-Oberfläche wie auf Android.
+### I-3 Vollbild-Alarme (gebaut 06.12., PR #21)
+- `runAlarm` zeigt jetzt den gleichen Alarm-Bildschirm wie Android (`ErrorScreen`, nach `ui/commonMain` verschoben) über der ganzen App. „5 Min stumm“ klingelt danach erneut, „Stumm und schließen“ schließt. Die Uhr bekommt „Mute 5 min“.
+- Im Hintergrund klingelt nur die Mitteilung; Durchkommen bei Stumm/Fokus ohne laufende App braucht Critical Alerts (offene Entscheidung).
+- Offen: Test am iPhone (z. B. Bolus-Fehler am virtuellen Pumpen-Setup).
 
 ### I-4 Noch nicht gebaute Funktionen
 - Ordnerauswahl für Exporte (`AapsAppHost`, drei `reportNotReady`-Callbacks).
@@ -227,6 +230,7 @@ Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md`
 
 | Datum | Was | Commit/PR |
 |---|---|---|
+| 06.12. | iPhone: Vollbild-Alarm, Nightscout-Abo-Timeout, PIN-Schutz gebaut; Mac-Build und Tests grün, Gerätetest offen | PR #21 |
 | 06.12. | Watch-Statistik-Seite (W-2): Werte passen zur AAPS-Statistik, erledigt | PR #4, #7 |
 | 05.12. | Live Activity: TIR/TDD heute, Eventual BG, DKA (Schalter), gemergt, ungebaut | PR #6 |
 | 05.12. | Prüfliste LA-W4 gemergt; Live Activity läuft auf dem iPhone | PR #3 |
