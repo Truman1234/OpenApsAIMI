@@ -2,22 +2,28 @@ package app.aaps.plugins.sync.homewidget
 
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.plugin.PluginType
+import app.aaps.core.interfaces.aps.DkaStatus
+import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.configuration.appInitializedFlow
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.notifications.NotificationManager
+import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.plugin.EnforcedState
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.plugin.PluginDescription
+import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.collectResilient
 import app.aaps.core.interfaces.rx.events.EventAPSCalculationFinished
+import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.widget.WidgetStateExport
 import app.aaps.plugins.sync.SyncStrings
+import app.aaps.plugins.sync.liveactivity.LiveActivityExtrasBuilder
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -56,6 +62,11 @@ class HomeWidgetPlugin(
     private val widgetStateExport: WidgetStateExport,
     private val dateUtil: DateUtil,
     private val config: Config,
+    private val tddCalculator: TddCalculator,
+    private val dkaStatus: DkaStatus,
+    private val loop: Loop,
+    private val activePlugin: ActivePlugin,
+    private val profileUtil: ProfileUtil,
 ) : PluginBase(
     pluginDescription = PluginDescription()
         .mainType(PluginType.GENERAL)
@@ -78,6 +89,17 @@ class HomeWidgetPlugin(
             appInitialized = config.appInitializedFlow,
             nowMs = { dateUtil.now() },
             log = { aapsLogger.info(LTag.WIDGET, it) },
+            extras = LiveActivityExtrasBuilder(
+                persistenceLayer = persistenceLayer,
+                tddCalculator = tddCalculator,
+                dkaStatus = dkaStatus,
+                loop = loop,
+                activePlugin = activePlugin,
+                profileUtil = profileUtil,
+                rh = rh,
+                nowMs = { dateUtil.now() },
+                log = { aapsLogger.info(LTag.WIDGET, it) },
+            )::build,
         ).also { publisher = it }
 
         persistenceLayer.observeChanges(GV::class)

@@ -221,9 +221,11 @@ private struct LabeledValue: View {
 /// The extra values the user switched on, in one row: label grey, value white, the DKA risk in its
 /// colour. Only drawn while the reading is fresh (the caller checks): they are as old as the reading,
 /// and an old eventual glucose or DKA risk must never look current.
-private struct ExtrasRow: View {
+/// Also used by the home widgets (AapsHomeWidget.swift, same targets).
+struct ExtrasRow: View {
 
     let extras: [AapsActivityAttributes.ContentState.Extra]
+    var font: Font = .caption
 
     var body: some View {
         HStack(spacing: 12) {
@@ -242,7 +244,7 @@ private struct ExtrasRow: View {
             }
             Spacer(minLength: 0)
         }
-        .font(.caption)
+        .font(font)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
     }
@@ -305,16 +307,28 @@ private struct DetailsView: View {
 /// The readings of the last 3 hours. Real readings only (Kotlin leaves gaps empty).
 /// Each point has the colour of its range (low red, in range green, high yellow) against the range
 /// Kotlin sends (`chartLowMgdl`, `chartHighMgdl`), drawn as a faint green band. Grey when stale.
-private struct MiniChart: View {
+/// Also used by the home widgets, which can show only the last [hours] (counted back from the newest
+/// reading); nil shows all Kotlin sent.
+struct MiniChart: View {
 
     let state: AapsActivityAttributes.ContentState
     let stale: Bool
+    var hours: Double? = nil
+    var symbolSize: CGFloat = 16
 
-    var body: some View {
-        let points = state.chart.compactMap { pair -> (Date, Double)? in
+    /// The readings to draw: all, or the last [hours] counted back from the newest.
+    private func visiblePoints() -> [(Date, Double)] {
+        let all = state.chart.compactMap { pair -> (Date, Double)? in
             guard pair.count == 2 else { return nil }
             return (Date(timeIntervalSince1970: pair[0] / 1000), pair[1])
         }
+        guard let hours, let newest = all.map(\.0).max() else { return all }
+        let from = newest.addingTimeInterval(-hours * 3600)
+        return all.filter { $0.0 >= from }
+    }
+
+    var body: some View {
+        let points = visiblePoints()
         let low = state.chartLowMgdl
         let high = state.chartHighMgdl
         Chart {
@@ -332,7 +346,7 @@ private struct MiniChart: View {
                     x: .value("time", points[index].0),
                     y: .value("glucose", points[index].1)
                 )
-                .symbolSize(16)
+                .symbolSize(symbolSize)
                 .foregroundStyle(stale ? Color.gray : Self.color(points[index].1, low: low, high: high))
             }
         }

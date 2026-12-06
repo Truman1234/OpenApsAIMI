@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  German texts for the iOS Live Activity and widgets of this fork.
+  Kept out of strings.xml on purpose: Crowdin writes strings.xml and would drop these on the next
+  download. If Crowdin later brings the same names into strings.xml, delete them here (AAPT reports a
+  duplicate resource).
+-->
+<resources>
+    <string name="live_activity">Live Activity</string>
+    <string name="live_activity_description">Zeigt den Glukosewert auf dem iPhone-Sperrbildschirm, in der Dynamic Island und auf der Apple Watch.</string>
+    <string name="live_activity_enabled">Live Activity anzeigen</string>
+    <string name="live_activity_enabled_summary">Zeigt den letzten Glukosewert, seinen Trend und sein Alter. Ein zu alter Wert wird grau und durchgestrichen. AAPS muss laufen, damit er aktuell bleibt. Nach dem Beenden der App bleibt er alt, bis du AAPS wieder öffnest.</string>
+    <string name="live_activity_show_chart">Kurve anzeigen</string>
+    <string name="live_activity_show_chart_summary">Glukose der letzten 3 Stunden</string>
+    <string name="live_activity_show_iob_cob">IOB und COB anzeigen</string>
+    <string name="live_activity_show_loop">Letzten Loop-Lauf anzeigen</string>
+    <string name="live_activity_show_tir">Zeit im Zielbereich heute anzeigen</string>
+    <string name="live_activity_show_tir_summary">Anteil der heutigen Werte von 3,9 bis 10 mmol/l (70 bis 180 mg/dl), ab Mitternacht</string>
+    <string name="live_activity_show_tdd">Insulin heute anzeigen</string>
+    <string name="live_activity_show_tdd_summary">Tagesgesamtdosis von Mitternacht bis jetzt</string>
+    <string name="live_activity_show_eventual">Erwarteten Endwert anzeigen</string>
+    <string name="live_activity_show_eventual_summary">Eventual BG des letzten Loop-Laufs. Ausgeblendet, wenn der Loop seit 15 Minuten nicht gelaufen ist oder die virtuelle Pumpe steuert</string>
+    <string name="live_activity_show_dka">DKA-Risiko anzeigen</string>
+    <string name="live_activity_show_dka_summary">Auch das niedrige Risiko (Beobachten). Warnung und kritisch werden immer gezeigt, auch wenn das hier aus ist</string>
+    <string name="live_activity_tir_label">TIR</string>
+    <string name="live_activity_tdd_label">TDD</string>
+    <string name="live_activity_eventual_label">Eventual</string>
+    <string name="live_activity_dka_label">DKA</string>
+    <string name="live_activity_percent">%1$d %%</string>
+    <string name="live_activity_dka_watch">Beobachten</string>
+    <string name="live_activity_dka_warning">Warnung</string>
+    <string name="live_activity_dka_critical">Kritisch</string>
+    <string name="home_widgets">iPhone-Widgets</string>
+    <string name="home_widgets_description">Zeigt den Glukosewert in Widgets auf dem Home- und Sperrbildschirm des iPhones.</string>
+</resources>

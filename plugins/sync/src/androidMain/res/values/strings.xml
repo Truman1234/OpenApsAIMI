@@ -193,7 +193,7 @@
     <string name="live_activity_show_eventual">Show eventual glucose</string>
     <string name="live_activity_show_eventual_summary">Eventual glucose of the last loop run. Hidden when the loop has not run for 15 minutes or drives the virtual pump</string>
     <string name="live_activity_show_dka">Show DKA risk</string>
-    <string name="live_activity_show_dka_summary">Only while the AIMI DKA guard sees a risk</string>
+    <string name="live_activity_show_dka_summary">Also the low risk (watch). Warning and critical are always shown, even when this is off</string>
     <string name="live_activity_tir_label" comment="Short label on the iPhone lock screen, before today's time in range">TIR</string>
     <string name="live_activity_tdd_label" comment="Short label on the iPhone lock screen, before today's total insulin">TDD</string>
     <string name="live_activity_eventual_label" comment="Short label on the iPhone lock screen, before the eventual glucose of the last loop run">Eventual</string>

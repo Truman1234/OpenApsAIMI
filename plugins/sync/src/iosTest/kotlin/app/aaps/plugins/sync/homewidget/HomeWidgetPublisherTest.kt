@@ -2,6 +2,8 @@ package app.aaps.plugins.sync.homewidget
 
 import app.aaps.core.interfaces.widget.WidgetStateExport
 import app.aaps.core.interfaces.widget.WidgetStateSnapshot
+import app.aaps.plugins.sync.liveactivity.LiveActivityExtra
+import app.aaps.plugins.sync.liveactivity.LiveActivitySettings
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -13,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -62,6 +65,8 @@ class HomeWidgetPublisherTest {
 
     private class Harness(val scope: TestScope, startBg: Long?, withCompanion: Boolean = true, initialized: Boolean = true) {
         val companion = FakeCompanion()
+        var extras: List<LiveActivityExtra> = emptyList()
+        var extrasAskedWith: LiveActivitySettings? = null
         val export = FakeExport(startBg)
         val logs = mutableListOf<String>()
         val appInitialized = MutableStateFlow(initialized)
@@ -72,6 +77,7 @@ class HomeWidgetPublisherTest {
             nowMs = { scope.testScheduler.currentTime },
             log = { logs.add(it) },
             companion = { if (withCompanion) companion else null },
+            extras = { extrasAskedWith = it; extras },
         )
     }
 
@@ -85,6 +91,22 @@ class HomeWidgetPublisherTest {
         assertEquals(1, h.companion.saves.size)
         assertEquals(true, h.export.lastWithChart)
         assertEquals(true, h.export.lastWithDetails)
+    }
+
+    /** The file carries every extra; each widget picks what it draws from its own setup. */
+    @Test
+    fun allExtrasAreAskedForAndSaved() = runTest {
+        val h = Harness(this, startBg = 1_000L)
+        h.extras = listOf(
+            LiveActivityExtra(LiveActivityExtra.Kind.TIR, "TIR", "91%", "GOOD"),
+            LiveActivityExtra(LiveActivityExtra.Kind.TDD, "TDD", "22.4 U"),
+        )
+        h.publisher.start()
+        runCurrent()
+        val asked = h.extrasAskedWith!!
+        assertTrue(asked.showTir && asked.showTdd && asked.showEventual && asked.showDka)
+        val array = lastJson(h).getValue("extras").jsonArray
+        assertEquals(listOf("TIR", "TDD"), array.map { it.jsonObject.getValue("kind").jsonPrimitive.content })
     }
 
     /**

@@ -115,8 +115,16 @@ object LiveActivityExtrasRules {
         return value.takeIf { it.isFinite() && it >= MIN_VALID_MGDL }
     }
 
-    /** The DKA risk is shown only while it is raised. `NONE` and "unknown" add nothing to the lock screen. */
-    fun dkaShown(snapshot: DkaStatusSnapshot?): DkaStatusSnapshot? = snapshot?.takeIf { it.isRaised }
+    /** The risks that are shown even when the user switched the DKA value off: they need action. */
+    val DKA_ALWAYS_SHOWN = setOf("WARNING", "CRITICAL")
+
+    /**
+     * The DKA risk is shown only while it is raised. `NONE` and "unknown" add nothing to the lock screen.
+     * With the switch off ([switchedOn] false) only [DKA_ALWAYS_SHOWN] is shown: a quiet lock screen
+     * must not hide a risk that needs action.
+     */
+    fun dkaShown(snapshot: DkaStatusSnapshot?, switchedOn: Boolean = true): DkaStatusSnapshot? =
+        snapshot?.takeIf { it.isRaised && (switchedOn || it.risk in DKA_ALWAYS_SHOWN) }
 }
 
 /**
@@ -142,8 +150,9 @@ class LiveActivityExtrasBuilder(
     suspend fun build(settings: LiveActivitySettings): List<LiveActivityExtra> {
         val now = nowMs()
         val out = mutableListOf<LiveActivityExtra>()
-        if (settings.showDka) part("DKA") {
-            LiveActivityExtrasRules.dkaShown(dkaStatus.current(now))?.let {
+        // Always asked: from WARNING on the risk is shown even with the switch off.
+        part("DKA") {
+            LiveActivityExtrasRules.dkaShown(dkaStatus.current(now), settings.showDka)?.let {
                 out.add(LiveActivityExtra(LiveActivityExtra.Kind.DKA, rh.gs(SyncStrings.live_activity_dka_label), dkaText(it.risk), it.risk))
             }
         }

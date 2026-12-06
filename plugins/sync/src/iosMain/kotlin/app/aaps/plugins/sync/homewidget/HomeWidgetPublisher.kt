@@ -1,6 +1,7 @@
 package app.aaps.plugins.sync.homewidget
 
 import app.aaps.core.interfaces.widget.WidgetStateExport
+import app.aaps.plugins.sync.liveactivity.LiveActivityExtra
 import app.aaps.plugins.sync.liveactivity.LiveActivityPayload
 import app.aaps.plugins.sync.liveactivity.LiveActivitySettings
 import app.aaps.plugins.sync.liveactivity.LiveActivityThrottle
@@ -33,6 +34,10 @@ import kotlinx.coroutines.sync.withLock
  * There is no switch. A widget is something the user adds on the home screen, and it must show data
  * then. Saving a small file costs little when no widget is shown.
  *
+ * The file carries every extra value ([extras]: TIR and TDD of today, eventual glucose, DKA risk) that
+ * has a value. Each widget is set up on the phone (edit widget) and chooses itself which of them it
+ * draws, so the app does not need to know which widgets exist.
+ *
  * Safety: the widget may show the file long after it was saved (the app was frozen, or iOS refused a
  * reload). The JSON carries `bgTime` and `staleAt`, and the widget judges the age again at the time
  * it draws, so an old reading turns grey and struck out by itself.
@@ -52,6 +57,8 @@ class HomeWidgetPublisher(
     private val nowMs: () -> Long,
     private val log: (String) -> Unit,
     private val companion: () -> HomeWidgetCompanion? = { HomeWidgetRegistry.companion },
+    /** All extra values with a value, built at save time. Failures are left out by the builder. */
+    private val extras: suspend (LiveActivitySettings) -> List<LiveActivityExtra> = { emptyList() },
 ) {
 
     private val lock = Mutex()
@@ -112,7 +119,7 @@ class HomeWidgetPublisher(
         }
         pending?.cancel()
         pending = null
-        val text = LiveActivityPayload.encode(snapshot.json, SHOW_ALL)
+        val text = LiveActivityPayload.encode(snapshot.json, SHOW_ALL, extras(SHOW_ALL))
         if (text == lastSaved) return@withLock
         val reload = shouldReload(now, snapshot.bgTimestamp)
         bridge.save(text, reload)
@@ -142,9 +149,13 @@ class HomeWidgetPublisher(
         const val MIN_RELOAD_INTERVAL_MS = 210_000L
 
         /**
-         * The home widgets have no settings of their own. The flags are only there because Swift decodes
-         * the file with the Live Activity struct, which requires them.
+         * The app saves everything; each widget picks what it draws from its own setup in WidgetKit.
+         * The flags are also there because Swift decodes the file with the Live Activity struct, which
+         * requires them.
          */
-        private val SHOW_ALL = LiveActivitySettings(enabled = true, showChart = true, showIobCob = true, showLoop = true)
+        internal val SHOW_ALL = LiveActivitySettings(
+            enabled = true, showChart = true, showIobCob = true, showLoop = true,
+            showTir = true, showTdd = true, showEventual = true, showDka = true,
+        )
     }
 }
