@@ -38,7 +38,6 @@ Die öffentliche Fassung enthält keine Gesundheitsdaten.
 | `kmp-aimi-migration-study` (Fork) | Spiegel des Upstream | per Fast-Forward nachgezogen |
 | `claude/projektstatus-2026-12-04` | Diese Statusdatei | PR #2 |
 | `claude/watch-stats-page` | Watch-Statistik-Seite (W-2) | PR #4 in den Watch-Branch, per PR #7 in den Arbeitsbranch gemergt (05.12.) |
-| `claude/live-activity-w5-extras` | Live Activity TIR/TDD heute, Eventual BG, DKA (LA-W5/W6) | PR #6 am 05.12. in den Arbeitsbranch gemergt, ungebaut |
 
 ## 3. Prioritäten
 
@@ -53,7 +52,7 @@ Empfohlene Reihenfolge:
 6. L-3 Libre-Backfill Stufe 2.
 7. L-4 und L-5 Backfill Stufen 3 und 4.
 8. W-3 bis W-8 restliche Watch-Punkte.
-9. LA-W5 ff. Ausbau Live Activity und Widgets (LA-W4 läuft parallel, siehe 8.).
+9. LA-W7 ff. Ausbau Live Activity und Widgets (LA-W4 bis W6 erledigt, LA-W8/W9 in PR #17, LA-W7 wartet auf Entscheidung).
 10. I-1 ff. übrige iPhone-Punkte.
 
 ---
@@ -77,14 +76,19 @@ Grundsätze: watchOS 26 oder neuer, nur Target AAPS (nicht AAPS2), bei DKA `CRIT
   - TDD der letzten 7 Tage als Balkendiagramm (Basal blau, Bolus orange, gestapelt), Durchschnitt als gestrichelte Linie, heute und Ø als Zahl.
 - Technik: neue Nachrichten `ActionStatsRequest` (Uhr fragt, nur lesend, ohne Wear-Control) und `StatsData` am Ende von `EventData`. `DataHandlerMobile.buildStatsData` nimmt Bereich und Zeiträume der AAPS-Statistik (3,9 bis 10 mmol/L, heute ab Mitternacht, 7 volle Tage davor), TDD aus `TddCalculator`. `StatsData` liegt im Application Context, die Uhr zeigt also sofort die letzten Zahlen und fragt beim Öffnen neu (höchstens einmal pro Minute).
 - Dateien: `EventData.kt`, `DataHandlerMobile.kt`, `WatchStats.kt` (+ `WatchStatsTest`), `AppleWatchLink.kt` (+ Test), `MainView.swift`, `WatchModels.swift`, `WatchSession.swift`, `apple-watch-app.md`.
-- Zu tun: auf dem Mac bauen (Kotlin + Xcode), auf der Uhr prüfen.
+- Zu tun: auf dem Mac bauen (Kotlin + Xcode), auf der Uhr prüfen, PR #4 mergen, danach Watch-Branch in den Arbeitsbranch mergen.
 - Fertig, wenn: die Seite auf der echten Uhr lädt, die Werte zur AAPS-Statistik auf dem iPhone passen (TIR-Tab 7 Tage, TDD-Tab), und Android/Wear OS unverändert bauen.
 
 ### W-3 Alarme in der offenen Watch-App (6.2 Rest)
-- Status: Bei gesperrtem iPhone leitet iOS die AAPS-Mitteilung weiter, auf echter Uhr getestet (Vibration, Snooze beendet den Alarm auch auf dem iPhone). Offen ist nur: Alarm anzeigen, solange die Watch-App offen ist (dann leitet iOS nicht weiter).
-- Zu tun: `CgmAlarm`, `CgmAlarmCancel`, `AlarmRinging`, `AlarmStopped` in der App anzeigen, mit Haptik (`WKInterfaceDevice.play`, stärker bei dringend). Knöpfe Acknowledge (`CgmAlarmAcknowledge`), Silence (`SnoozeAlert`), Mute 5 min (`MuteAlert`, nur bei `canMute`).
+- Status: **gebaut am 06.12.**, PR #16 (Branch `claude/watch-alarms` → Watch-Branch). Auf dem Mac gebaut (Xcode-Build Target AAPS mit Watch-App OK, `AppleWatchLinkTest` 13/13 grün). Auf der echten Uhr noch nicht getestet. Bei gesperrtem iPhone leitet iOS die AAPS-Mitteilung weiter (schon vorher getestet).
+- Inhalt: Die offene Watch-App zeigt `CgmAlarm`/`CgmAlarmCancel` und `AlarmRinging`/`AlarmStopped` über allen Seiten (`AlarmView` in `MainView.swift`, Liste `WatchAlarmList`).
+  - CGM-Alarm: Haptik für `vibrationSeconds` (dringend kräftiger), Knopf Acknowledge → `CgmAlarmAcknowledge`, beendet den Alarm auch auf dem iPhone.
+  - Anderer iPhone-Alarm: 3 s Haptik, alle 30 s für 5 min wiederholt. Silence → `DismissAlert`, Mute 5 min → `MuteAlert` nur bei `canMute` (iOS sendet heute `canMute = false`).
+  - Hide blendet nur auf der Uhr aus. Kann die Antwort nicht gesendet werden, bleibt der Alarm mit Fehlermeldung stehen. Verlorenes Ende: Alarm verschwindet 20 min nach dem letzten Eintreffen.
+- Dateien: `WatchSession.swift`, `WatchModels.swift`, `MainView.swift`, `AppleWatchLinkTest.kt`, `apple-watch-app.md` (6.2).
 - Hinweis: Ein Alarm mit Ton „none“ ist eine stille Mitteilung, die Uhr vibriert dann nicht.
-- Priorität: nicht dringend.
+- Zu tun: PR #16 mergen, Watch-Branch in den Arbeitsbranch mergen, Xcode-Build auf Uhr, Watch-App offen lassen und Alarm auslösen (z. B. Hoch-Alarm mit niedriger Schwelle).
+- Fertig, wenn: die Uhr bei offener App vibriert, den Alarm zeigt und Acknowledge bzw. Silence ihn auch auf dem iPhone beendet.
 
 ### W-4 Puls und Schritte alle 5 Minuten prüfen (6.1)
 - Status: gebaut (`WatchHealth.swift`, `AppleWatchLink.healthFromWatch`, `watchStepBuckets`) und läuft.
@@ -127,9 +131,10 @@ Plan im Repo: `_docs/libre3_backfill_plan.md`. Entschieden: eigener Kotlin-Treib
 - Offen gelassen: Punkt 3 (Client-Wiederverwendung), weil dafür der gemeinsame Funk-Teil umgebaut werden müsste.
 
 ### L-2 Backfill-Plan aktualisieren
-- `_docs/libre3_backfill_plan.md` steht noch auf „plan only“, obwohl Stufe 1 läuft (24 Lücken gefüllt) und die Ausnahme für Stufen 2 bis 4 genehmigt ist. Status und Entscheidung im Dokument nachtragen.
+- Erledigt 06.12.: Status, Entscheidung und Bauweise stehen in `_docs/libre3_backfill_plan.md` („As built“), PR #18.
 
 ### L-3 Backfill Stufe 2: historische Abfrage
+- Stand 06.12.: gebaut (PR #18, offen), Build + 46 Tests auf dem Mac grün (Android + iOS-Simulator), noch nicht am echten Sensor bestätigt. Prüfen am iPhone: Log-Marker `LIBRE3_BACKFILL`.
 - Einmal pro Sitzung nach `session up` und dem ersten Live-Wert: `01 00 01 <lifeCount LE>` ab (letzter gespeicherter lifeCount − 10), höchstens 180 zurück.
 - Seiten auf `HISTORIC_DATA` parsen (Start-lifeCount, dann 2-Byte-Werte im 5er-Abstand), fehlende lifeCounts einfügen.
 - Sicherheitsrahmen (genehmigte Ausnahme): geschlossener Typ mit genau zwei Befehlen, Byteprüfung vor dem Verschlüsseln (erstes Byte `01`, zweites `00` oder `01`), Guard-Test über alle Eingaben, eine schmale Methode in `Libre3GattClient`, `mayWriteSensorCommand` für Sitzungsende bleibt `false`.
@@ -137,13 +142,16 @@ Plan im Repo: `_docs/libre3_backfill_plan.md`. Entschieden: eigener Kotlin-Treib
 - RoundWhiteDiscKit (MIT) braucht einen NOTICE-Eintrag, falls daraus portiert wird.
 
 ### L-4 Backfill Stufe 3: klinische Abfrage
+- Stand 06.12.: gebaut (PR #18), noch nicht am Sensor bestätigt.
 - `01 01 01 <lifeCount LE>` für die letzten 30 Minuten, erst wenn 1,5 s (höchstens 15 s) keine historische Seite mehr kam (sonst ATT-Fehler).
 - Datensätze auf `CLINICAL_DATA`: 14 Byte (lifeCount, raw, Wert, historischer Wert).
 
 ### L-5 Backfill Stufe 4: zweite historische Abfrage
+- Stand 06.12.: gebaut (PR #18), noch nicht am Sensor bestätigt. Wird nur gesendet, wenn nach 22 Minuten noch ein 5-Minuten-Platz der Lücke leer ist.
 - 22 Minuten nach der Wiederverbindung, für den Rest (der Sensor schreibt 5-Minuten-Werte etwa 17 Minuten verspätet).
 
 ### L-6 Tests für den Backfill
+- Stand 06.12.: Befehlsbytes, Guard über alle Eingaben, echter Seiten-Frame, Ablaufplaner als `commonTest` (laufen auch auf iOS, grün). Offen: eigene Frames mit `LIBRE3_TRACE`, Test am iPhone.
 - Befehlsbytes gegen die drei Testvektoren (`01000105000000`, `01010101000000`, `0100018b030000`).
 - Parser gegen echte Frames (mit `LIBRE3_TRACE` am Sensor aufzeichnen).
 - Deduplizierung: Live-Wert gewinnt, gleicher lifeCount ergibt eine Zeile.
@@ -195,12 +203,11 @@ Liste im Repo: `_docs/ios_todo.md`.
 
 Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md` (W1 bis W3), Targets `AapsLiveActivity`/`AapsLiveActivity2`, Plugins `liveactivity/` und `homewidget/`. LA-W4 läuft parallel zur Watch-Statistik, der Ausbau ab LA-W5 nach den Watch- und Libre-Punkten.
 
-- **LA-W4 Inbetriebnahme (in Arbeit, Prüfliste `_docs/live_activity_w4_pruefliste.md`):** In AAPS Konfiguration > Synchronisation > Live Activity > Einstellungen > „Show Live Activity“ einschalten (Standard aus); in iOS Einstellungen > AAPS > Live-Aktivitäten an. App bis zum nächsten BZ offen lassen. Widgets über die Widget-Galerie („AAPS“). Bei Problemen Signierung der Widget-Extension und App Group prüfen.
-- **LA-W5:** DKA-Stufe und Eventual BG in Live Activity und Widgets. Für die Live Activity gebaut (mit TIR/TDD heute als Schalter), PR #6 am 05.12. gemergt, noch nicht kompiliert und nicht auf dem iPhone getestet. Widgets offen.
-- **LA-W6:** Felder der Live Activity frei wählbar (bis 4 Felder, Dynamic Island, Smart Stack).
-- **LA-W7:** Vorhersagelinien in der Kurve (ausgedünnt, Zustand unter 4 KB).
-- **LA-W8:** Widgets pro Instanz einstellbar (`AppIntentConfiguration`, „Widget bearbeiten“).
-- **LA-W9:** Feinschliff (deutsche Texte, Neustart-Knopf, Hinweis bei abgelaufener Activity).
+- **LA-W4 Inbetriebnahme (erledigt 05.12.: Live Activity läuft auf dem iPhone; Prüfliste `_docs/live_activity_w4_pruefliste.md`, PR #3):** In AAPS Konfiguration > Synchronisation > Live Activity > Einstellungen > „Show Live Activity“ einschalten (Standard aus); in iOS Einstellungen > AAPS > Live-Aktivitäten an. App bis zum nächsten BZ offen lassen. Widgets über die Widget-Galerie („AAPS“). Bei Problemen Signierung der Widget-Extension und App Group prüfen.
+- **LA-W5/W6 (gebaut und gemergt 05.12., PR #6; Mac-Tests grün am 05.12. auf `a08226e388`: 48 iOS-Tests, 148 JVM-Tests, Xcode-Build OK; Gerätetest offen):** Vier neue Schalter in den Live-Activity-Einstellungen: TIR heute (ab Mitternacht, 3,9–10 mmol/L), TDD heute, Eventual BG (nur vom eigenen Loop, max. 15 min alt), DKA-Risiko (nur wenn erhöht, farbig). Eine Zeile unter dem BZ, nur solange der BZ frisch ist. Offen: Gerätetest auf iPhone. Später: Felder auch in Widgets und Smart Stack, deutsche Texte.
+- **LA-W7 (wartet auf Entscheidung):** Vorhersagelinien in der Kurve (ausgedünnt, Zustand unter 4 KB). Offen: Quelle der Linien (Empfehlung: erst Widgets, Linien später).
+- **LA-W8 (gebaut 06.12., PR #17; Mac: 225 iOS-Tests grün, APK und Xcode-Build OK; Gerätetest offen):** Widgets pro Instanz einstellbar (`AppIntentConfiguration`, lange drücken > „Widget bearbeiten“): Chips, IOB/COB, TIR und TDD heute, Eventual, DKA niedrig, Kurve an/aus und 1–3 h. TIR/TDD/DKA/Eventual stehen in der Widget-Datei, jedes Widget filtert selbst. Kurve mit Zielbereich und farbigen Punkten. Dateien: `ios/app/LiveActivity/AapsHomeWidget.swift`, `homewidget/HomeWidgetPublisher.kt`, `HomeWidgetPlugin.kt`. Abnahme: Widget auf dem iPhone bearbeiten, Schalter wirken.
+- **LA-W9 (teilweise, PR #17):** DKA-Risiko ab WARNING immer sichtbar (Live Activity und Widgets, auch mit Schalter aus); deutsche Texte der Live-Activity-Einstellungen in `values-de-rDE/strings_ios_fork.xml` (außerhalb von Crowdin). Offen: Neustart-Knopf, Hinweis bei abgelaufener Activity, deutsche Texte im Widget-Bearbeiten-Dialog (brauchen String-Katalog).
 - Regeln: keine Therapieaktionen aus Widget oder Live Activity, kein Push-Server.
 
 ---
@@ -228,8 +235,11 @@ Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md`
 | Datum | Was | Commit/PR |
 |---|---|---|
 | 06.12. | Watch-Statistik-Seite (W-2): Werte passen zur AAPS-Statistik, erledigt | PR #4, #7 |
-| 05.12. | Live Activity: TIR/TDD heute, Eventual BG, DKA (Schalter), gemergt, ungebaut | PR #6 |
-| 05.12. | Prüfliste LA-W4 gemergt; Live Activity läuft auf dem iPhone | PR #3 |
+| 06.12. | Widgets pro Widget einstellbar, TIR/TDD/DKA in Widgets, DKA ab Warnung immer, deutsche Texte; Mac-Tests grün | PR #17 |
+| 05.12. | Live Activity größer und farbiger, kein Eventual bei virtueller Pumpe, Mac-Tests grün | PR #9 |
+| 05.12. | Mac-Tests Arbeitsbranch grün (Live Activity + Watch-Statistik), Xcode-Build OK | `a08226e388` |
+| 05.12. | Live Activity: TIR/TDD heute, Eventual BG, DKA-Risiko gebaut und gemergt | PR #6 |
+| 05.12. | Live Activity auf dem iPhone in Betrieb (LA-W4) | PR #3 |
 | 05.12. | Watch: TBR und Profilbasal getrennt angezeigt, gemergt, ungebaut | PR #8, #10 |
 | 05.12. | Watch-Statistik-Seite (TIR, Ø BZ, CV, TDD 7 Tage) gemergt, lädt auf der Uhr | PR #4, #7 |
 | 04.12. | Upstream 27.11. bis 03.12. eingemergt, 3 Overview-Konflikte gelöst, Builds OK | PR #1 |
