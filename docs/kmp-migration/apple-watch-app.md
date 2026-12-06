@@ -383,6 +383,20 @@ So 6.2 is mostly done by the iPhone's own notifications. Still open, and not urg
 the watch app while the app is open (iOS does not forward then). Waking the watch app from the iPhone
 through the complication (about 50 times a day) only if a gap shows up in use.
 
+**Built (2026-12-06), the open app:** `WatchSession` reads `CgmAlarm`, `CgmAlarmCancel`, `AlarmRinging`
+and `AlarmStopped` and keeps them in `WatchAlarmList` (newest first, one per CGM alarm id, one phone
+alarm). `AlarmView` in `MainView.swift` covers every page, also a bolus progress.
+
+- CGM alarm: taps for `vibrationSeconds` (`.failure` every 0.9 s when urgent, `.notification` every
+  1.5 s otherwise; none for the sound "none"). Acknowledge sends `CgmAlarmAcknowledge(id)`.
+- Other alarm of the phone: 3 s of taps, again every 30 s for 5 minutes, as on Wear OS. Silence sends
+  `DismissAlert` ("Silence and close"), Mute 5 min sends `MuteAlert` only when `canMute`. The iPhone
+  sends its urgent notifications with `canMute = false`, so on iOS only Silence shows.
+- Hide clears the screen on the watch only. An answer that cannot be sent leaves the alarm shown, with
+  an error. An alarm whose end was lost (app not reachable then) goes away 20 minutes after it last came.
+- The routing did not change: these go out `LIVE` (`AppleWatchLinkTest.alarmsGoOutLive`), so a closed
+  app never gets them and iOS forwards the notification instead.
+
 ### 6.3 Carbs without bolus, and eCarbs
 
 Today the watch can enter food only with the wizard, which always computes a bolus. A hypo needs
