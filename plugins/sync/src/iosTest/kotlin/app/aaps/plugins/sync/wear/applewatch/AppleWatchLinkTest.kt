@@ -55,6 +55,32 @@ class AppleWatchLinkTest {
         assertTrue(companion.states.isEmpty())
     }
 
+    /** The open watch app shows these itself (`WatchSession`). Kept as state they would ring again hours later. */
+    @Test
+    fun alarmsGoOutLive() {
+        val alarms = listOf(
+            EventData.CgmAlarm(id = "urgent_low", title = "Urgent low", message = "52 mg/dL", vibrationSeconds = 10, urgent = true),
+            EventData.CgmAlarmCancel("urgent_low"),
+            EventData.AlarmRinging(1L, title = "Urgent alarm", status = "Pump unreachable", canMute = false),
+            EventData.AlarmStopped(2L),
+        )
+
+        alarms.forEach(link::toWatch)
+
+        assertEquals(alarms.map { it.serialize() }, companion.live)
+        assertTrue(companion.states.isEmpty())
+    }
+
+    /** The answers from the watch's alarm screen reach the phone, also with "Wear control" off (not checked here). */
+    @Test
+    fun alarmAnswersFromTheWatchGoToThePhone() {
+        link.fromWatch(EventData.CgmAlarmAcknowledge("urgent_low").serialize())
+        link.fromWatch(EventData.DismissAlert(1L).serialize())
+        link.fromWatch(EventData.MuteAlert(1L, minutes = 5).serialize())
+
+        assertEquals(listOf(EventData.CgmAlarmAcknowledge("urgent_low"), EventData.DismissAlert(1L), EventData.MuteAlert(1L, 5)), toPhone)
+    }
+
     @Test
     fun customWatchfaceDataIsNotSent() {
         link.toWatch(EventData.ActionrequestCustomWatchface(exportFile = false))
