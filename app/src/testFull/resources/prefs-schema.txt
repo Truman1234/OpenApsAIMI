@@ -523,7 +523,6 @@ key_aimi_pkpd_stack_aware_guardb|BooleanKey|true
 key_aimi_prediction_authority_enabled|BooleanKey|true
 key_aimi_prediction_authority_shadow|BooleanKey|true
 key_aimi_recursive_belief_authority|BooleanKey|true
-key_aimi_recursive_belief_shadow|BooleanKey|true
 key_aimi_recursive_belief_wavelet|BooleanKey|true
 key_aimi_report_ai_conditions|BooleanKey|true
 key_aimi_report_ai_interpretation|BooleanKey|true
@@ -896,6 +895,7 @@ tidepool_wifi|TidepoolBooleanKey|true
 treatmentssafety_maxbolus|DoubleKey|true
 treatmentssafety_maxcarbs|IntKey|true
 uamsmbmaxminutes|IntKey|true
+ui_style|StringKey|true
 ukf_last_processed_timestamp|UkfLongNonKey|false
 ukf_last_saved_timestamp|UkfLongNonKey|true
 ukf_learned_r|UkfDoubleNonKey|true
