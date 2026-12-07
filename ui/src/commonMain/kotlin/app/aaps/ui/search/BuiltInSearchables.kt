@@ -139,6 +139,7 @@ class BuiltInSearchables(
 
             BooleanKey.OverviewShowNotesInDialogs,
             StringKey.GeneralDarkMode,
+            StringKey.GeneralUiStyle,
             StringKey.GeneralDashboardSkin
         ),
         icon = Icons.Outlined.Palette
