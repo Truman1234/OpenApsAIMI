@@ -1,6 +1,6 @@
 # Projektstatus OpenApsAIMI (Fork Truman1234)
 
-Stand: 06.12.2026. Diese Datei wird bei jedem Projektfortschritt aktualisiert.
+Stand: 07.12.2026. Diese Datei wird bei jedem Projektfortschritt aktualisiert.
 Die öffentliche Fassung enthält keine Gesundheitsdaten.
 
 ## Inhalt
@@ -23,8 +23,8 @@ Die öffentliche Fassung enthält keine Gesundheitsdaten.
 
 | Bereich | Stand |
 |---|---|
-| Upstream | `MTR93600/OpenApsAIMI`, Branch `kmp-aimi-migration-study`. Täglicher Check um 7:33 Uhr (Berlin), nur lesend. |
-| Arbeitsbranch | `kmp-aimi-migration-study_libre3_ios`, Stand nach PR #1: Upstream vom 03.12.2026 (`d67c43d4b1`). |
+| Upstream | `MTR93600/OpenApsAIMI`, Branch `kmp-aimi-migration-study`. Täglicher Check um 7:33 Uhr (Berlin), nur lesend. Seit 06.12. hat der Upstream nur noch 8 Branches; `dev_OAPSAIMI` zeigt dort jetzt auf denselben Stand wie `kmp-aimi-migration-study`, `dev_OAPSAIMI_Libre3` ist gelöscht. |
+| Arbeitsbranch | `kmp-aimi-migration-study_libre3_ios`, Stand nach PR #22: Upstream vom 06.12.2026 (`3782a31a3b`), Merge `6dcf89d840`. |
 | Builds | Android `./gradlew :app:assembleFullDebug` OK, iOS (Xcode, Target AAPS) OK, am 04.12.2026. |
 | Checkouts auf dem Mac | `kmp` (Android Studio) und `OpenAPSAIMI` (Xcode). Beide haben den Remote `upstream`. |
 
@@ -32,10 +32,10 @@ Die öffentliche Fassung enthält keine Gesundheitsdaten.
 
 | Branch | Zweck | Stand |
 |---|---|---|
-| `kmp-aimi-migration-study_libre3_ios` | Hauptarbeitsbranch (Libre 3 iOS, Watch gemergt) | Upstream 03.12. eingemergt (PR #1) |
+| `kmp-aimi-migration-study_libre3_ios` | Hauptarbeitsbranch (Libre 3 iOS, Watch gemergt) | Upstream 06.12. eingemergt (PR #1, #12, #22) |
 | `kmp-aimi-migration-study_xdrip4ios_bgsource_watch` | Watch-App, bleibt eigenständig bis die App fertig ist | `425569d0b4`, in den Arbeitsbranch gemergt (`67a6570ce5`) |
-| `aimi-rising-target-floor` | Neue Einstellung Ziel-Untergrenze im Anstieg | nur lokal, Commit `e2a0341a79`, nicht gepusht, nicht gebaut |
-| `kmp-aimi-migration-study` (Fork) | Spiegel des Upstream | per Fast-Forward nachgezogen |
+| `aimi-rising-target-floor` | Neue Einstellung Ziel-Untergrenze im Anstieg | Commit `e2a0341a79`, am 06.12. in den Arbeitsbranch gemergt und gepusht (`90160bbb7f`) |
+| `kmp-aimi-migration-study` (Fork) | Spiegel des Upstream | zuletzt am 04.12. per Fast-Forward nachgezogen (Stand 03.12.); Nachziehen macht Chris selbst |
 | `claude/projektstatus-2026-12-04` | Diese Statusdatei | PR #2 |
 | `claude/watch-stats-page` | Watch-Statistik-Seite (W-2) | PR #4 in den Watch-Branch, per PR #7 in den Arbeitsbranch gemergt (05.12.) |
 
@@ -52,7 +52,7 @@ Empfohlene Reihenfolge:
 6. L-3 Libre-Backfill Stufe 2.
 7. L-4 und L-5 Backfill Stufen 3 und 4.
 8. W-3 bis W-8 restliche Watch-Punkte.
-9. LA-W7 ff. Ausbau Live Activity und Widgets (LA-W4 bis W6 erledigt, LA-W8/W9 in PR #17, LA-W7 wartet auf Entscheidung).
+9. LA-W7 ff. Ausbau Live Activity und Widgets (LA-W4 bis W6 erledigt, LA-W8/W9 gemergt (PR #17), LA-W7 zurückgestellt).
 10. I-1 ff. übrige iPhone-Punkte.
 
 ---
@@ -80,14 +80,14 @@ Grundsätze: watchOS 26 oder neuer, nur Target AAPS (nicht AAPS2), bei DKA `CRIT
 - Fertig, wenn: die Seite auf der echten Uhr lädt, die Werte zur AAPS-Statistik auf dem iPhone passen (TIR-Tab 7 Tage, TDD-Tab), und Android/Wear OS unverändert bauen.
 
 ### W-3 Alarme in der offenen Watch-App (6.2 Rest)
-- Status: **gebaut am 06.12.**, PR #16 (Branch `claude/watch-alarms` → Watch-Branch). Auf dem Mac gebaut (Xcode-Build Target AAPS mit Watch-App OK, `AppleWatchLinkTest` 13/13 grün). Auf der echten Uhr noch nicht getestet. Bei gesperrtem iPhone leitet iOS die AAPS-Mitteilung weiter (schon vorher getestet).
+- Status: **gebaut am 06.12.**, PR #16 in den Watch-Branch und PR #20 in den Arbeitsbranch gemergt (`4d407dadb8`). Auf dem Mac gebaut (Xcode-Build Target AAPS mit Watch-App OK, `AppleWatchLinkTest` 13/13 grün). Auf der echten Uhr noch nicht getestet. Bei gesperrtem iPhone leitet iOS die AAPS-Mitteilung weiter (schon vorher getestet).
 - Inhalt: Die offene Watch-App zeigt `CgmAlarm`/`CgmAlarmCancel` und `AlarmRinging`/`AlarmStopped` über allen Seiten (`AlarmView` in `MainView.swift`, Liste `WatchAlarmList`).
   - CGM-Alarm: Haptik für `vibrationSeconds` (dringend kräftiger), Knopf Acknowledge → `CgmAlarmAcknowledge`, beendet den Alarm auch auf dem iPhone.
   - Anderer iPhone-Alarm: 3 s Haptik, alle 30 s für 5 min wiederholt. Silence → `DismissAlert`, Mute 5 min → `MuteAlert` nur bei `canMute` (iOS sendet heute `canMute = false`).
   - Hide blendet nur auf der Uhr aus. Kann die Antwort nicht gesendet werden, bleibt der Alarm mit Fehlermeldung stehen. Verlorenes Ende: Alarm verschwindet 20 min nach dem letzten Eintreffen.
 - Dateien: `WatchSession.swift`, `WatchModels.swift`, `MainView.swift`, `AppleWatchLinkTest.kt`, `apple-watch-app.md` (6.2).
 - Hinweis: Ein Alarm mit Ton „none“ ist eine stille Mitteilung, die Uhr vibriert dann nicht.
-- Zu tun: PR #16 mergen, Watch-Branch in den Arbeitsbranch mergen, Xcode-Build auf Uhr, Watch-App offen lassen und Alarm auslösen (z. B. Hoch-Alarm mit niedriger Schwelle).
+- Zu tun: Xcode-Build auf Uhr, Watch-App offen lassen und Alarm auslösen (z. B. Hoch-Alarm mit niedriger Schwelle).
 - Fertig, wenn: die Uhr bei offener App vibriert, den Alarm zeigt und Acknowledge bzw. Silence ihn auch auf dem iPhone beendet.
 
 ### W-4 Puls und Schritte alle 5 Minuten prüfen (6.1)
@@ -142,7 +142,7 @@ Plan im Repo: `_docs/libre3_backfill_plan.md`. Entschieden: eigener Kotlin-Treib
 - RoundWhiteDiscKit (MIT) braucht einen NOTICE-Eintrag, falls daraus portiert wird.
 
 ### L-4 Backfill Stufe 3: klinische Abfrage
-- Stand 06.12.: gebaut (PR #18), noch nicht am Sensor bestätigt.
+- Stand 06.12. abends: am echten Sensor bestätigt (iPhone-Log 19:37 und 19:39: Anfrage `written=true`, je eine fehlende Minute gefüllt, `updated=0`).
 - `01 01 01 <lifeCount LE>` für die letzten 30 Minuten, erst wenn 1,5 s (höchstens 15 s) keine historische Seite mehr kam (sonst ATT-Fehler).
 - Datensätze auf `CLINICAL_DATA`: 14 Byte (lifeCount, raw, Wert, historischer Wert).
 
@@ -208,8 +208,8 @@ Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md`
 
 - **LA-W4 Inbetriebnahme (erledigt 05.12.: Live Activity läuft auf dem iPhone; Prüfliste `_docs/live_activity_w4_pruefliste.md`, PR #3):** In AAPS Konfiguration > Synchronisation > Live Activity > Einstellungen > „Show Live Activity“ einschalten (Standard aus); in iOS Einstellungen > AAPS > Live-Aktivitäten an. App bis zum nächsten BZ offen lassen. Widgets über die Widget-Galerie („AAPS“). Bei Problemen Signierung der Widget-Extension und App Group prüfen.
 - **LA-W5/W6 (gebaut und gemergt 05.12., PR #6; Mac-Tests grün am 05.12. auf `a08226e388`: 48 iOS-Tests, 148 JVM-Tests, Xcode-Build OK; Gerätetest offen):** Vier neue Schalter in den Live-Activity-Einstellungen: TIR heute (ab Mitternacht, 3,9–10 mmol/L), TDD heute, Eventual BG (nur vom eigenen Loop, max. 15 min alt), DKA-Risiko (nur wenn erhöht, farbig). Eine Zeile unter dem BZ, nur solange der BZ frisch ist. Offen: Gerätetest auf iPhone. Später: Felder auch in Widgets und Smart Stack, deutsche Texte.
-- **LA-W7 (wartet auf Entscheidung):** Vorhersagelinien in der Kurve (ausgedünnt, Zustand unter 4 KB). Offen: Quelle der Linien (Empfehlung: erst Widgets, Linien später).
-- **LA-W8 (gebaut 06.12., PR #17; Mac: 225 iOS-Tests grün, APK und Xcode-Build OK; Gerätetest offen):** Widgets pro Instanz einstellbar (`AppIntentConfiguration`, lange drücken > „Widget bearbeiten“): Chips, IOB/COB, TIR und TDD heute, Eventual, DKA niedrig, Kurve an/aus und 1–3 h. TIR/TDD/DKA/Eventual stehen in der Widget-Datei, jedes Widget filtert selbst. Kurve mit Zielbereich und farbigen Punkten. Dateien: `ios/app/LiveActivity/AapsHomeWidget.swift`, `homewidget/HomeWidgetPublisher.kt`, `HomeWidgetPlugin.kt`. Abnahme: Widget auf dem iPhone bearbeiten, Schalter wirken.
+- **LA-W7 (zurückgestellt, Chris 06.12.):** Vorhersagelinien in der Kurve. Erst Widgets testen, Linien später.
+- **LA-W8 (gebaut und gemergt 06.12., PR #17 → `6f2f94ef95`; Mac: 225 iOS-Tests grün, APK und Xcode-Build OK; Gerätetest offen):** Widgets pro Instanz einstellbar (`AppIntentConfiguration`, lange drücken > „Widget bearbeiten“): Chips, IOB/COB, TIR und TDD heute, Eventual, DKA niedrig, Kurve an/aus und 1–3 h. TIR/TDD/DKA/Eventual stehen in der Widget-Datei, jedes Widget filtert selbst. Kurve mit Zielbereich und farbigen Punkten. Dateien: `ios/app/LiveActivity/AapsHomeWidget.swift`, `homewidget/HomeWidgetPublisher.kt`, `HomeWidgetPlugin.kt`. Abnahme: Widget auf dem iPhone bearbeiten, Schalter wirken.
 - **LA-W9 (teilweise, PR #17):** DKA-Risiko ab WARNING immer sichtbar (Live Activity und Widgets, auch mit Schalter aus); deutsche Texte der Live-Activity-Einstellungen in `values-de-rDE/strings_ios_fork.xml` (außerhalb von Crowdin). Offen: Neustart-Knopf, Hinweis bei abgelaufener Activity, deutsche Texte im Widget-Bearbeiten-Dialog (brauchen String-Katalog).
 - Regeln: keine Therapieaktionen aus Widget oder Live Activity, kein Push-Server.
 
@@ -237,6 +237,8 @@ Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md`
 
 | Datum | Was | Commit/PR |
 |---|---|---|
+| 07.12. | Upstream 06.12. eingemergt (Liquid Glass, AIMI-Handbuch EN/FR/ES, RBT-Schalter entfernt), 1 Import-Konflikt gelöst; Mac: APK, iOS-Kompilierung, 2217 `:ui`-Tests und Xcode-Build grün | PR #22 |
+| 06.12. | Upstream 04.–05.12. eingemergt (AIMI-Bericht, Omnipod 5 iOS, ML-Plugin, G7-Fixes), 6 Konflikte gelöst (u. a. BLE-Sitzung, DKA-Schutz vor ML-Plugin) | PR #12 |
 | 06.12. | iPhone: Vollbild-Alarm, Nightscout-Abo-Timeout, PIN-Schutz gebaut; Mac-Build und Tests grün, Gerätetest offen | PR #21 |
 | 06.12. | Watch-Statistik-Seite (W-2): Werte passen zur AAPS-Statistik, erledigt | PR #4, #7 |
 | 06.12. | Widgets pro Widget einstellbar, TIR/TDD/DKA in Widgets, DKA ab Warnung immer, deutsche Texte; Mac-Tests grün | PR #17 |
