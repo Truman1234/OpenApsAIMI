@@ -14,6 +14,8 @@ import app.aaps.core.data.time.T
 import app.aaps.core.data.ue.Action
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.data.ue.ValueWithUnit
+import app.aaps.core.interfaces.aps.DkaStatus
+import app.aaps.core.interfaces.aps.KetoneInput
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.core.interfaces.bolus.MasterActionExecutor
@@ -22,6 +24,16 @@ import app.aaps.core.interfaces.nsclient.ProcessedDeviceStatusData
 import app.aaps.core.interfaces.constraints.ConstraintsChecker
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.db.ProcessedTbrEbData
+import app.aaps.core.interfaces.plugin.ActivePlugin
+import app.aaps.core.interfaces.pump.VirtualPump
+import app.aaps.core.interfaces.stats.TddCalculator
+import app.aaps.core.interfaces.utils.MidnightTime
+import app.aaps.core.data.time.SystemTimeZone
+import app.aaps.plugins.sync.wear.wearintegration.WatchStats
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.roundToInt
 import app.aaps.core.interfaces.di.ApplicationScope
 import app.aaps.core.interfaces.iob.IobCobCalculator
 import app.aaps.core.interfaces.logging.AAPSLogger
@@ -70,6 +82,10 @@ class LoopHubImpl(
     private val processedTbrEbData: ProcessedTbrEbData,
     private val masterActionExecutor: MasterActionExecutor,
     private val userEntryLogger: UserEntryLogger,
+    private val tddCalculator: TddCalculator,
+    private val dkaStatus: DkaStatus,
+    private val ketoneInput: KetoneInput,
+    private val activePlugin: ActivePlugin,
     @ApplicationScope private val appScope: CoroutineScope
 ) : LoopHub {
 
@@ -211,6 +227,64 @@ class LoopHubImpl(
             .filter { it.isValid && it.type == BS.Type.SMB }
             .map { SmbHistoryStep(t = it.timestamp, u = it.amount) }
             .toList()
+    }
+
+    override fun aimiExtras(): GarminAimiExtras = runBlocking {
+        val now = nowMs()
+        var extras = GarminAimiExtras()
+        part("temp target") {
+            persistenceLayer.getTemporaryTargetActiveAt(now)?.let { tt ->
+                val leftMs = tt.timestamp + tt.duration - now
+                extras = extras.copy(
+                    tempTargetMgdl = (tt.lowTarget + tt.highTarget) / 2.0,
+                    tempTargetMinutes = if (tt.duration > 0 && leftMs > 0) (leftMs / 60_000L).toInt().coerceAtLeast(1) else null
+                )
+            }
+        }
+        part("eventual") {
+            val lastRun = loop.lastRun
+            val request = lastRun?.request
+            val value = request?.json()?.get("eventualBG")?.jsonPrimitive?.doubleOrNull
+            val lastRunMs = lastRun?.lastAPSRun
+            val virtualPump = activePlugin.activePump.selectedActivePump() is VirtualPump
+            if (value != null && value.isFinite() && value >= 39.0 && lastRunMs != null &&
+                now - lastRunMs in 0..AIMI_EXTRAS_MAX_LOOP_AGE_MS && request?.stoppedEarly != true && !virtualPump
+            ) extras = extras.copy(eventualMgdl = value)
+        }
+        part("today") {
+            val midnight = MidnightTime.before(now, SystemTimeZone.current())
+            val values = persistenceLayer.getBgReadingsDataFromTimeToTime(midnight, now, true).map { it.value }
+            WatchStats.glucose(values, 70.0, 180.0)?.let { g ->
+                val n = (g.below + g.inRange + g.above).toDouble()
+                extras = extras.copy(
+                    tirToday = listOf((100 * g.below / n).roundToInt(), (100 * g.inRange / n).roundToInt(), (100 * g.above / n).roundToInt()),
+                    meanTodayMgdl = g.meanMgdl
+                )
+            }
+        }
+        part("tdd") {
+            val today = tddCalculator.calculateToday()?.let { if (it.totalAmount > 0) it.totalAmount else it.basalAmount + it.bolusAmount }
+            val average = tddCalculator.averageTDD(tddCalculator.calculate(7, allowMissingDays = true))?.data?.totalAmount
+            extras = extras.copy(
+                tddToday = today?.takeIf { it.isFinite() && it >= 0.0 },
+                tddAverage = average?.takeIf { it.isFinite() && it > 0.0 }
+            )
+        }
+        part("dka") {
+            dkaStatus.current(now)?.let { extras = extras.copy(dkaRisk = it.risk, dkaReason = it.reason) }
+            ketoneInput.lastValue(now)?.let { extras = extras.copy(ketoneText = it.text, ketoneAtMs = it.timestampMs) }
+        }
+        extras
+    }
+
+    private inline fun part(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            aapsLogger.error(LTag.GARMIN, "aimiExtras $name failed", e)
+        }
     }
 
     override val lowGlucoseMark
@@ -505,5 +579,11 @@ class LoopHubImpl(
                 aapsLogger.error(LTag.GARMIN, "failed to store steps", error)
             }
         }
+    }
+
+    companion object {
+
+        /** An eventual glucose older than three loop runs is not shown, as on the Live Activity. */
+        const val AIMI_EXTRAS_MAX_LOOP_AGE_MS = 15L * 60L * 1000L
     }
 }

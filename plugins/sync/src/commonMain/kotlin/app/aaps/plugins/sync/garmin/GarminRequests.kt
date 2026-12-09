@@ -25,6 +25,7 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -653,6 +654,8 @@ class GarminRequests(
         receiveHeartRate(query)
         val count = queryLong(query, "count", 24L).toInt().coerceAtMost(1000).coerceAtLeast(1)
         val briefMode = queryBoolean(query, "brief_mode", false)
+        // The AIMI watch faces and app ask for the AIMI extras; other watch apps get the same answer as before.
+        val aimiExtras = if (queryBoolean(query, "aimi", false)) loopHub.aimiExtras() else null
 
         // Guess a start time to get [count+1] readings. This is a heuristic that only works if we get readings
         // every 5 minutes and we're not missing readings. We truncate in case we get more readings but we'll
@@ -662,12 +665,12 @@ class GarminRequests(
         val glucoseValues = loopHub.getGlucoseValues(from, false)
         return buildJsonArray {
             for (i in 0 until count.coerceAtMost(glucoseValues.size)) {
-                add(sgvEntry(glucoseValues, i, briefMode))
+                add(sgvEntry(glucoseValues, i, briefMode, aimiExtras))
             }
         }.toString()
     }
 
-    private fun sgvEntry(glucoseValues: List<GV>, i: Int, briefMode: Boolean): JsonObject = buildJsonObject {
+    private fun sgvEntry(glucoseValues: List<GV>, i: Int, briefMode: Boolean, aimiExtras: GarminAimiExtras? = null): JsonObject = buildJsonObject {
         val glucose = glucoseValues[i]
         if (!briefMode) {
             put("_id", glucose.id.toString())
@@ -726,6 +729,7 @@ class GarminRequests(
                     }
                 }
             }
+            aimiExtras?.let { putAimiExtras(it) }
             putJsonArray("smbHistory") {
                 for (step in loopHub.smbHistory()) {
                     addJsonObject {
@@ -736,6 +740,21 @@ class GarminRequests(
                 }
             }
         }
+    }
+
+    /** The AIMI extras, short keys to save watch memory. Missing values are left out. */
+    private fun JsonObjectBuilder.putAimiExtras(e: GarminAimiExtras) {
+        e.tempTargetMgdl?.let { put("ttTarget", it.roundToInt()) }
+        e.tempTargetMinutes?.let { put("ttMins", it) }
+        e.eventualMgdl?.let { put("eventual", it.roundToInt()) }
+        e.tirToday?.let { parts -> putJsonArray("tirToday") { parts.forEach { add(it) } } }
+        e.meanTodayMgdl?.let { put("meanToday", it.roundToInt()) }
+        e.tddToday?.let { put("tddToday", round(it * 10.0) / 10.0) }
+        e.tddAverage?.let { put("tddAvg", round(it * 10.0) / 10.0) }
+        e.dkaRisk?.let { put("dka", it) }
+        e.dkaReason?.let { put("dkaReason", it.take(120)) }
+        e.ketoneText?.let { put("ketone", it) }
+        e.ketoneAtMs?.let { put("ketoneAt", it) }
     }
 
     /** % of the readings inside [low, high] (mg/dL), for the outer ring of the Pilot watch face. */

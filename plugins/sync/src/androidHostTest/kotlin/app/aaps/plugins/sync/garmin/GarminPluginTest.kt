@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -950,4 +951,35 @@ class GarminPluginTest : TestBaseWithProfile() {
         verify(loopHub, atLeastOnce()).smbHistory(any())
     }
 
+    /** `aimi=true` adds the AIMI extras; without it the answer has none of them. */
+    @Test
+    fun onSgv_AimiExtrasOnlyWhenAsked() {
+        whenever(loopHub.glucoseUnit).thenReturn(GlucoseUnit.MGDL)
+        whenever(loopHub.getGlucoseValues(any(), eq(false))).thenReturn(
+            listOf(createGlucoseValue(clock.instant(), 110.0))
+        )
+        whenever(loopHub.aimiExtras()).thenReturn(
+            GarminAimiExtras(
+                tempTargetMgdl = 80.0, tempTargetMinutes = 25, eventualMgdl = 112.4,
+                tirToday = listOf(2, 93, 5), meanTodayMgdl = 128.6, tddToday = 21.37, tddAverage = 34.04,
+                dkaRisk = "WATCH", ketoneText = "0.4 mmol/L", ketoneAtMs = 5000L
+            )
+        )
+        val plain = gp.onSgv(createUri(mapOf("count" to "1", "brief_mode" to "true"))).toString()
+        assertFalse(plain.contains("ttTarget"), plain)
+        verify(loopHub, never()).aimiExtras()
+
+        val json = gp.onSgv(createUri(mapOf("count" to "1", "brief_mode" to "true", "aimi" to "true"))).toString()
+        assertTrue(json.contains("\"ttTarget\":80"), json)
+        assertTrue(json.contains("\"ttMins\":25"), json)
+        assertTrue(json.contains("\"eventual\":112"), json)
+        assertTrue(json.contains("\"tirToday\":[2,93,5]"), json)
+        assertTrue(json.contains("\"meanToday\":129"), json)
+        assertTrue(json.contains("\"tddToday\":21.4"), json)
+        assertTrue(json.contains("\"tddAvg\":34.0"), json)
+        assertTrue(json.contains("\"dka\":\"WATCH\""), json)
+        assertTrue(json.contains("\"ketone\":\"0.4 mmol/L\""), json)
+        assertTrue(json.contains("\"ketoneAt\":5000"), json)
+        verify(loopHub, times(1)).aimiExtras()
+    }
 }
