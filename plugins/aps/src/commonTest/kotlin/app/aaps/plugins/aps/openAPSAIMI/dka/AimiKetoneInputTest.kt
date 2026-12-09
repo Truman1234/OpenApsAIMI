@@ -4,6 +4,7 @@ import app.aaps.core.data.format.NumberFormat
 import app.aaps.core.interfaces.pump.PumpInsulin
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.utils.DecimalFormatter
+import app.aaps.core.keys.interfaces.DoubleNonPreferenceKey
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.aps.openAPSAIMI.MapPreferences
 import app.aaps.plugins.aps.openAPSAIMI.NoOpAapsLogger
@@ -23,8 +24,8 @@ class AimiKetoneInputTest {
     fun `a value in mmol per liter is stored as it is, with its time`() {
         assertTrue(input.store(0.8, mgdl = false, nowMs = 1_000L))
 
-        assertEquals(listOf(AimiDkaDoubleStateKey.KetoneMmol to 0.8), preferences.doublePuts)
-        assertEquals<Long>(1_000L, preferences.get(AimiDkaLongStateKey.KetoneTimestamp))
+        assertEquals(listOf<Pair<DoubleNonPreferenceKey, Double>>(AimiDkaDoubleStateKey.KetoneMmol to 0.8), preferences.doublePuts)
+        assertEquals(1_000L, preferences.get(AimiDkaLongStateKey.KetoneTimestamp))
     }
 
     @Test
