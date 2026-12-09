@@ -528,6 +528,7 @@ key_aimi_recursive_belief_wavelet|BooleanKey|true
 key_aimi_report_ai_conditions|BooleanKey|true
 key_aimi_report_ai_interpretation|BooleanKey|true
 key_aimi_rise_ceiling_guard|BooleanKey|true
+key_aimi_rising_target_floor_mgdl|DoubleKey|true
 key_aimi_sensor_confidence_cgm_first|BooleanKey|true
 key_aimi_smb_comparator_enabled|BooleanKey|true
 key_aimi_straight_line_tube_enabled|BooleanKey|true
