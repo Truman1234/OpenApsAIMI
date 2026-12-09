@@ -174,6 +174,7 @@ class GarminPlugin(
                 registerEndpoint("/temptarget", requestHandler(::onPostTempTarget))
                 registerEndpoint("/mode", requestHandler(::onPostMode))
                 registerEndpoint("/connect", requestHandler(::onConnectPump))
+                registerEndpoint("/loop", requestHandler(::onPostLoop))
                 registerEndpoint("/sgv.json", requestHandler(::onSgv))
                 awaitReady(wait)
             }
@@ -267,6 +268,9 @@ class GarminPlugin(
 
     @VisibleForTesting
     fun onConnectPump(uri: URI): CharSequence = requests.onConnectPump(GarminQuery(uri.query))
+
+    @VisibleForTesting
+    fun onPostLoop(uri: URI): CharSequence = requests.onPostLoop(GarminQuery(uri.query))
 
     @VisibleForTesting
     fun onSgv(uri: URI): CharSequence = requests.onSgv(GarminQuery(uri.query))
