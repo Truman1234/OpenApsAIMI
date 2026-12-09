@@ -981,5 +981,12 @@ class GarminPluginTest : TestBaseWithProfile() {
         assertTrue(json.contains("\"ketone\":\"0.4 mmol/L\""), json)
         assertTrue(json.contains("\"ketoneAt\":5000"), json)
         verify(loopHub, times(1)).aimiExtras()
+        verify(loopHub, times(2)).getGlucoseValues(any(), eq(false))
+        verify(loopHub, atLeastOnce()).glucoseUnit
+        verify(loopHub, atLeastOnce()).currentTargetMgdl
+        verify(loopHub, atLeastOnce()).activeTherapyMode
+        verify(loopHub, atLeastOnce()).temporaryBasalRemainingMinutes
+        verify(loopHub, atLeastOnce()).temporaryBasalHistory(any())
+        verify(loopHub, atLeastOnce()).smbHistory(any())
     }
 }

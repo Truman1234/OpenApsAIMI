@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 class GarminWatchAppsTest {
 
     @Test
-    fun theSixAndroidAppIdsAreDashedForTheIphoneSdk() {
+    fun theAndroidAppIdsAreDashedForTheIphoneSdk() {
         assertEquals(
             listOf(
                 "GlucoseWatch_Dev",
@@ -16,6 +16,10 @@ class GarminWatchAppsTest {
                 "GlucoseWatch",
                 "GlucoseDataField",
                 "GlucoseWidget",
+                "AimiKlar",
+                "AimiGlas",
+                "AimiRand",
+                "AimiApp",
             ),
             GarminWatchApps.byId.values.toList(),
         )
