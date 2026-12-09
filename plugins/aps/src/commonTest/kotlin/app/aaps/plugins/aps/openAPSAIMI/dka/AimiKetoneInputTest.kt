@@ -24,7 +24,7 @@ class AimiKetoneInputTest {
         assertTrue(input.store(0.8, mgdl = false, nowMs = 1_000L))
 
         assertEquals(listOf(AimiDkaDoubleStateKey.KetoneMmol to 0.8), preferences.doublePuts)
-        assertEquals(1_000L, preferences.get(AimiDkaLongStateKey.KetoneTimestamp))
+        assertEquals<Long>(1_000L, preferences.get(AimiDkaLongStateKey.KetoneTimestamp))
     }
 
     @Test
