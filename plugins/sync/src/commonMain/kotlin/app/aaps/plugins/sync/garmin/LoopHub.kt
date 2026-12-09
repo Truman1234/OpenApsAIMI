@@ -11,6 +11,33 @@ data class BasalHistoryStep(val t: Long, val p: Int)
 /** One SMB for watch logs (`t` = epoch ms, `u` = insulin units). */
 data class SmbHistoryStep(val t: Long, val u: Double)
 
+/**
+ * Extra AIMI values for the AIMI watch faces and the AIMI watch app (`/sgv.json?aimi=true`).
+ * Each value is null when it is not known or must not be shown.
+ *
+ * @param tempTargetMgdl the middle of the active temporary target.
+ * @param tempTargetMinutes minutes left of the active temporary target.
+ * @param eventualMgdl eventual glucose of a fresh loop run; null with the virtual pump.
+ * @param tirToday readings of today (from midnight) below, in and above 70..180 mg/dL, in percent.
+ * @param meanTodayMgdl mean glucose of today.
+ * @param tddToday insulin of today in U; tddAverage the average of the last 7 days.
+ * @param dkaRisk risk of the AIMI DKA guard (`NONE`, `WATCH`, `WARNING`, `CRITICAL`).
+ * @param ketoneText the last ketone value as text, with its time in [ketoneAtMs].
+ */
+data class GarminAimiExtras(
+    val tempTargetMgdl: Double? = null,
+    val tempTargetMinutes: Int? = null,
+    val eventualMgdl: Double? = null,
+    val tirToday: List<Int>? = null,
+    val meanTodayMgdl: Double? = null,
+    val tddToday: Double? = null,
+    val tddAverage: Double? = null,
+    val dkaRisk: String? = null,
+    val dkaReason: String? = null,
+    val ketoneText: String? = null,
+    val ketoneAtMs: Long? = null,
+)
+
 /** Abstraction from all the functionality we need from the AAPS app. */
 interface LoopHub {
 
@@ -72,6 +99,13 @@ interface LoopHub {
      * ⚠️ ASYNC IMPACT: runBlocking + bolus database query.
      */
     fun smbHistory(windowMs: Long = 3L * 60L * 60L * 1000L): List<SmbHistoryStep>
+
+    /**
+     * Temporary target, eventual glucose, today's statistics and the DKA state for the AIMI watch
+     * faces and app. Each part that fails is left out.
+     * ⚠️ ASYNC IMPACT: runBlocking + database queries (readings of today, TDD).
+     */
+    fun aimiExtras(): GarminAimiExtras
 
     /** Returns the lower bound of the target glucose range. */
     val lowGlucoseMark: Double

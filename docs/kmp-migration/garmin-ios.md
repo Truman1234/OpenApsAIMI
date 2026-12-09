@@ -79,7 +79,7 @@ glucose value, sent while the CGM has AAPS awake, so the watch stays up to date 
       start. Garmin settings has **Select Garmin devices**, which calls `showConnectIQDeviceSelection`.
 - [x] Kotlin decides; Swift only carries bytes. `ConnectIqCompanion` is the interface, installed
       from `AapsApp` the same way the Nightscout socket and the meal-advisor camera are. The watch
-      app ids are `GarminWatchApps`, the same six as Android `GarminPlugin.glucoseAppIds`, in the
+      app ids are `GarminWatchApps`, the same ten as Android `GarminPlugin.glucoseAppIds` (the six AAPS apps and the four AIMI ones), in the
       same order. Device status and app-installed status are tracked. The message is
       `GarminRequests.getGlucoseMessage` (same keys and types Android serializes). The iPhone SDK
       encodes the dictionary itself; `GarminCiqBytes` is the Android encoding, and

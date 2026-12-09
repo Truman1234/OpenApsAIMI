@@ -18,7 +18,9 @@ import app.aaps.core.data.ue.Action
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.data.ue.ValueWithUnit
 import app.aaps.core.interfaces.aps.AutosensDataStore
+import app.aaps.core.interfaces.aps.DkaStatus
 import app.aaps.core.interfaces.aps.IobTotal
+import app.aaps.core.interfaces.aps.KetoneInput
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.aps.APSResult
 import app.aaps.core.interfaces.concurrent.AapsLock
@@ -31,10 +33,12 @@ import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.db.ProcessedTbrEbData
 import app.aaps.core.interfaces.iob.IobCobCalculator
 import app.aaps.core.interfaces.logging.UserEntryLogger
+import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.EffectiveProfile
 import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.queue.CommandQueue
+import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.keys.StringKey
 import app.aaps.core.objects.constraints.ConstraintObject
 import app.aaps.core.keys.UnitDoubleKey
@@ -86,6 +90,10 @@ class LoopHubTest : TestBase() {
     @Mock lateinit var processedTbrEbData: ProcessedTbrEbData
     @Mock lateinit var masterActionExecutor: MasterActionExecutor
     @Mock lateinit var userEntryLogger: UserEntryLogger
+    @Mock lateinit var tddCalculator: TddCalculator
+    @Mock lateinit var dkaStatus: DkaStatus
+    @Mock lateinit var ketoneInput: KetoneInput
+    @Mock lateinit var activePlugin: ActivePlugin
 
     private lateinit var loopHub: LoopHubImpl
     private val clock = Clock.fixed(JavaInstant.ofEpochMilli(10_000), ZoneId.of("UTC"))
@@ -101,7 +109,7 @@ class LoopHubTest : TestBase() {
         loopHub = LoopHubImpl(
             aapsLogger, commandQueue, constraints, iobCobCalculator, loop, config, processedDeviceStatusData,
             profileFunction, profileUtil, persistenceLayer, preferences, processedTbrEbData,
-            masterActionExecutor, userEntryLogger, testScope
+            masterActionExecutor, userEntryLogger, tddCalculator, dkaStatus, ketoneInput, activePlugin, testScope
         )
         loopHub.nowMs = { clock.millis() }
     }
