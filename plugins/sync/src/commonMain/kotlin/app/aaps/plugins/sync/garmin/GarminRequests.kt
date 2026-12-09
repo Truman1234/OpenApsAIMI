@@ -126,6 +126,7 @@ class GarminRequests(
         "/temptarget" -> onPostTempTarget(query)
         "/mode"       -> onPostMode(query)
         "/connect"    -> onConnectPump(query)
+        "/loop"       -> onPostLoop(query)
         "/sgv.json"   -> onSgv(query)
         else          -> null
     }
@@ -622,6 +623,41 @@ class GarminRequests(
         }
     }
 
+    /**
+     * Changes the loop running mode from the watch (`/loop?mode=OPEN_LOOP&duration=60&key=...`).
+     *
+     * Like a bolus, it needs a request key in the Garmin settings (any app on the phone can reach the
+     * local server) and is refused on a client. The watch only offers the modes it got in
+     * `/sgv.json?aimi=true` (`loopNext`), and the phone checks again that the change is allowed now.
+     */
+    fun onPostLoop(query: GarminQuery): String {
+        val decision = GarminLoopMode.decide(query["mode"], query["duration"])
+        if (decision == null) {
+            aapsLogger.warn(LTag.GARMIN, "Rejected running mode '${query["mode"]}' from the watch")
+            return GarminLoopMode.json(false, "invalid_mode")
+        }
+        val name = decision.mode.name
+        if (config.AAPSCLIENT) {
+            refuseLoop(rh.gs(SyncStrings.garmin_loop_not_on_client, name))
+            return GarminLoopMode.json(false, "client")
+        }
+        if (garminAapsKey.isEmpty()) {
+            refuseLoop(rh.gs(SyncStrings.garmin_loop_needs_key, name))
+            return GarminLoopMode.json(false, "key")
+        }
+        val reason = loopHub.postRunningMode(decision.mode, decision.durationMinutes)
+        if (reason != null) {
+            refuseLoop(rh.gs(SyncStrings.garmin_loop_not_changed, name, reason))
+            return GarminLoopMode.json(false, "refused")
+        }
+        return GarminLoopMode.json(true, null, name)
+    }
+
+    private fun refuseLoop(text: String) {
+        aapsLogger.warn(LTag.GARMIN, text)
+        notificationManager.post(id = NotificationId.GARMIN_BOLUS, text = text)
+    }
+
     /** Pump connected or disconnected, as the user entered it on the watch (`/connect`). */
     fun onConnectPump(query: GarminQuery): String {
         val minutes = queryLong(query, "disconnectMinutes", 0L).toInt()
@@ -755,6 +791,18 @@ class GarminRequests(
         e.dkaReason?.let { put("dkaReason", it.take(120)) }
         e.ketoneText?.let { put("ketone", it) }
         e.ketoneAtMs?.let { put("ketoneAt", it) }
+        e.runningMode?.let { put("loop", it) }
+        e.nextRunningModes?.let { modes -> putJsonArray("loopNext") { modes.forEach { add(it) } } }
+        e.sensorChangeMs?.let { put("sageAt", it) }
+        e.cannulaChangeMs?.let { put("cageAt", it) }
+        e.insulinChangeMs?.let { put("rageAt", it) }
+        e.batteryChangeMs?.let { put("bageAt", it) }
+        e.tirWeek?.let { parts -> putJsonArray("tirWeek") { parts.forEach { add(it) } } }
+        e.meanWeekMgdl?.let { put("meanWeek", it.roundToInt()) }
+        e.sdTodayMgdl?.let { put("sdToday", it.roundToInt()) }
+        e.tddDays?.let { days -> putJsonArray("tddDays") { days.forEach { add(round(it * 10.0) / 10.0) } } }
+        e.tddBasalToday?.let { put("tddBasal", round(it * 10.0) / 10.0) }
+        e.tddBolusToday?.let { put("tddBolus", round(it * 10.0) / 10.0) }
     }
 
     /** % of the readings inside [low, high] (mg/dL), for the outer ring of the Pilot watch face. */

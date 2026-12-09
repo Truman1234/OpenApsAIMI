@@ -2,6 +2,7 @@ package app.aaps.plugins.sync.garmin
 
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.model.GlucoseUnit
+import app.aaps.core.data.model.RM
 import app.aaps.core.data.model.SC
 import app.aaps.core.data.model.SourceSensor
 import app.aaps.core.data.model.TrendArrow
@@ -709,6 +710,57 @@ class GarminPluginTest : TestBaseWithProfile() {
         val captor = argumentCaptor<String>()
         verify(notificationManager).post(eq(id), captor.capture(), any(), any<Int>(), anyOrNull(), any(), anyOrNull())
         return captor.firstValue
+    }
+
+    // A loop mode change from the watch: needs the request key like a bolus, refused on a client,
+    // and the mode itself is checked again by LoopHub.postRunningMode (the shared executor).
+    @Test
+    fun testOnPostLoop_WithoutKeyIsRefused() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("")
+        assertEquals("{\"ok\":false,\"error\":\"key\"}", textPlugin(client = false).onPostLoop(createUri(mapOf("mode" to "OPEN_LOOP"))))
+        verify(loopHub, never()).postRunningMode(any(), any())
+        assertEquals(
+            "The Garmin watch asked to change the loop to OPEN_LOOP. Nothing was changed: this needs a request key in the Garmin settings.",
+            postedNotice(NotificationId.GARMIN_BOLUS)
+        )
+    }
+
+    @Test
+    fun testOnPostLoop_OnClientIsRefused() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        assertEquals("{\"ok\":false,\"error\":\"client\"}", textPlugin(client = true).onPostLoop(createUri(mapOf("mode" to "OPEN_LOOP"))))
+        verify(loopHub, never()).postRunningMode(any(), any())
+    }
+
+    @Test
+    fun testOnPostLoop_InvalidModeIsRefused() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        assertEquals("{\"ok\":false,\"error\":\"invalid_mode\"}", textPlugin(client = false).onPostLoop(createUri(mapOf("mode" to "DISCONNECTED_PUMP"))))
+        verify(loopHub, never()).postRunningMode(any(), any())
+    }
+
+    @Test
+    fun testOnPostLoop_WithKeyIsChanged() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        whenever(loopHub.postRunningMode(eq(RM.Mode.SUSPENDED_BY_USER), eq(120))).thenReturn(null)
+        assertEquals(
+            "{\"ok\":true,\"mode\":\"SUSPENDED_BY_USER\"}",
+            textPlugin(client = false).onPostLoop(createUri(mapOf("mode" to "SUSPENDED_BY_USER", "duration" to "120")))
+        )
+        verify(loopHub).postRunningMode(eq(RM.Mode.SUSPENDED_BY_USER), eq(120))
+        verifyNoInteractions(notificationManager)
+    }
+
+    @Test
+    fun testOnPostLoop_RefusedByAapsIsTold() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        whenever(loopHub.postRunningMode(eq(RM.Mode.CLOSED_LOOP), eq(0))).thenReturn("not allowed")
+        assertEquals("{\"ok\":false,\"error\":\"refused\"}", textPlugin(client = false).onPostLoop(createUri(mapOf("mode" to "CLOSED_LOOP"))))
+        verify(loopHub).postRunningMode(eq(RM.Mode.CLOSED_LOOP), eq(0))
+        assertEquals(
+            "The Garmin watch asked to change the loop to CLOSED_LOOP. It was not changed: not allowed",
+            postedNotice(NotificationId.GARMIN_BOLUS)
+        )
     }
 
     // A watch bolus: refused on a client and without a request key (any app on the phone can reach the

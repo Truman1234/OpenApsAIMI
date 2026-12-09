@@ -2,6 +2,7 @@ package app.aaps.plugins.sync.garmin
 
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.model.GlucoseUnit
+import app.aaps.core.data.model.RM
 import app.aaps.core.interfaces.profile.Profile
 import kotlin.time.Instant
 
@@ -23,6 +24,11 @@ data class SmbHistoryStep(val t: Long, val u: Double)
  * @param tddToday insulin of today in U; tddAverage the average of the last 7 days.
  * @param dkaRisk risk of the AIMI DKA guard (`NONE`, `WATCH`, `WARNING`, `CRITICAL`).
  * @param ketoneText the last ketone value as text, with its time in [ketoneAtMs].
+ * @param runningMode the loop running mode now, as an `RM.Mode` name (for example `CLOSED_LOOP`).
+ * @param nextRunningModes the running modes the user may switch to now (`Loop.allowedNextModes`), as names.
+ * @param tirWeek, meanWeekMgdl the same as today, for the last 7 days before today; sdTodayMgdl the standard deviation of today.
+ * @param tddDays insulin of each of the last days in U, oldest first; tddBasalToday and tddBolusToday split today.
+ * @param sensorChangeMs time of the last sensor change; the same for cannula, insulin (reservoir) and pump battery.
  */
 data class GarminAimiExtras(
     val tempTargetMgdl: Double? = null,
@@ -36,6 +42,18 @@ data class GarminAimiExtras(
     val dkaReason: String? = null,
     val ketoneText: String? = null,
     val ketoneAtMs: Long? = null,
+    val runningMode: String? = null,
+    val nextRunningModes: List<String>? = null,
+    val sensorChangeMs: Long? = null,
+    val cannulaChangeMs: Long? = null,
+    val insulinChangeMs: Long? = null,
+    val batteryChangeMs: Long? = null,
+    val tirWeek: List<Int>? = null,
+    val meanWeekMgdl: Double? = null,
+    val sdTodayMgdl: Double? = null,
+    val tddDays: List<Double>? = null,
+    val tddBasalToday: Double? = null,
+    val tddBolusToday: Double? = null,
 )
 
 /** Abstraction from all the functionality we need from the AAPS app. */
@@ -146,6 +164,14 @@ interface LoopHub {
      * and uses `event.duration` for the active window.
      */
     fun postTherapyMode(keyword: String, durationMin: Int)
+
+    /**
+     * Changes the loop running mode, through the same shared executor as the phone and the Wear watch:
+     * it checks again that the change is allowed now, logs the user entry and applies it.
+     * [durationMinutes] is needed for `SUSPENDED_BY_USER` and is 0 for the loop modes.
+     * Returns null when the mode was changed, or the reason why not.
+     */
+    fun postRunningMode(mode: RM.Mode, durationMinutes: Int): String?
 
     /** Stores hear rate readings that a taken and averaged of the given interval. */
     fun storeHeartRate(

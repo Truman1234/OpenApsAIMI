@@ -17,6 +17,7 @@ import app.aaps.core.data.ue.ValueWithUnit
 import app.aaps.core.interfaces.aps.DkaStatus
 import app.aaps.core.interfaces.aps.KetoneInput
 import app.aaps.core.interfaces.aps.Loop
+import app.aaps.core.interfaces.bolus.BatchAction
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.core.interfaces.bolus.MasterActionExecutor
 import app.aaps.core.interfaces.configuration.Config
@@ -252,22 +253,47 @@ class LoopHubImpl(
             ) extras = extras.copy(eventualMgdl = value)
         }
         part("today") {
-            val midnight = MidnightTime.before(now, SystemTimeZone.current())
-            val values = persistenceLayer.getBgReadingsDataFromTimeToTime(midnight, now, true).map { it.value }
-            WatchStats.glucose(values, 70.0, 180.0)?.let { g ->
-                val n = (g.below + g.inRange + g.above).toDouble()
-                extras = extras.copy(
-                    tirToday = listOf((100 * g.below / n).roundToInt(), (100 * g.inRange / n).roundToInt(), (100 * g.above / n).roundToInt()),
-                    meanTodayMgdl = g.meanMgdl
-                )
+            // The same day and week as the statistics of the Wear and Apple watch (DataHandlerMobile.buildStatsData).
+            val zone = SystemTimeZone.current()
+            val midnight = MidnightTime.before(now, zone)
+            val weekStart = MidnightTime.daysBack(now, 7, zone)
+            val (today, week) = persistenceLayer.getBgReadingsDataFromTimeToTime(weekStart, now, true)
+                .partition { it.timestamp >= midnight }
+            WatchStats.glucose(today.map { it.value }, 70.0, 180.0)?.let { g ->
+                extras = extras.copy(tirToday = percents(g.below, g.inRange, g.above), meanTodayMgdl = g.meanMgdl, sdTodayMgdl = g.sdMgdl)
+            }
+            WatchStats.glucose(week.map { it.value }, 70.0, 180.0)?.let { g ->
+                extras = extras.copy(tirWeek = percents(g.below, g.inRange, g.above), meanWeekMgdl = g.meanMgdl)
             }
         }
         part("tdd") {
-            val today = tddCalculator.calculateToday()?.let { if (it.totalAmount > 0) it.totalAmount else it.basalAmount + it.bolusAmount }
-            val average = tddCalculator.averageTDD(tddCalculator.calculate(7, allowMissingDays = true))?.data?.totalAmount
+            val todayTdd = tddCalculator.calculateToday()
+            val today = todayTdd?.let { if (it.totalAmount > 0) it.totalAmount else it.basalAmount + it.bolusAmount }
+            val tdds = tddCalculator.calculate(7, allowMissingDays = true)
+            val average = tddCalculator.averageTDD(tdds)?.data?.totalAmount
+            val days = buildList {
+                if (tdds != null) for (i in 0 until tdds.size()) add(WatchStats.tdd(tdds.keyAt(i), tdds.valueAt(i)))
+            }.sortedBy { it.date }.map { it.total }
             extras = extras.copy(
                 tddToday = today?.takeIf { it.isFinite() && it >= 0.0 },
-                tddAverage = average?.takeIf { it.isFinite() && it > 0.0 }
+                tddAverage = average?.takeIf { it.isFinite() && it > 0.0 },
+                tddDays = days.takeIf { it.isNotEmpty() },
+                tddBasalToday = todayTdd?.basalAmount?.takeIf { it.isFinite() && it >= 0.0 },
+                tddBolusToday = todayTdd?.bolusAmount?.takeIf { it.isFinite() && it >= 0.0 }
+            )
+        }
+        part("loop") {
+            extras = extras.copy(
+                runningMode = loop.runningMode().name,
+                nextRunningModes = loop.allowedNextModes().map { it.name }
+            )
+        }
+        part("ages") {
+            extras = extras.copy(
+                sensorChangeMs = persistenceLayer.getLastTherapyRecordUpToNow(TE.Type.SENSOR_CHANGE)?.timestamp,
+                cannulaChangeMs = persistenceLayer.getLastTherapyRecordUpToNow(TE.Type.CANNULA_CHANGE)?.timestamp,
+                insulinChangeMs = persistenceLayer.getLastTherapyRecordUpToNow(TE.Type.INSULIN_CHANGE)?.timestamp,
+                batteryChangeMs = persistenceLayer.getLastTherapyRecordUpToNow(TE.Type.PUMP_BATTERY_CHANGE)?.timestamp
             )
         }
         part("dka") {
@@ -275,6 +301,12 @@ class LoopHubImpl(
             ketoneInput.lastValue(now)?.let { extras = extras.copy(ketoneText = it.text, ketoneAtMs = it.timestampMs) }
         }
         extras
+    }
+
+    /** Below, in and above the range in whole percent. */
+    private fun percents(below: Int, inRange: Int, above: Int): List<Int> {
+        val n = (below + inRange + above).toDouble()
+        return listOf((100 * below / n).roundToInt(), (100 * inRange / n).roundToInt(), (100 * above / n).roundToInt())
     }
 
     private inline fun part(name: String, block: () -> Unit) {
@@ -296,6 +328,30 @@ class LoopHubImpl(
         get() = profileUtil.convertToMgdl(
             preferences.get(UnitDoubleKey.OverviewHighMark), glucoseUnit
         )
+
+    /**
+     * Prepares and confirms the mode change at once: the watch already asked the user to confirm it.
+     * The prepare checks that the change is allowed now (`Loop.allowedNextModes`) and limits the duration.
+     */
+    override fun postRunningMode(mode: RM.Mode, durationMinutes: Int): String? = runBlocking {
+        when (val prepared = masterActionExecutor.prepareBatch(listOf(BatchAction.RunningMode(mode, durationMinutes)))) {
+            is MasterActionExecutor.PrepareResult.Error   -> prepared.message
+            is MasterActionExecutor.PrepareResult.NoAction -> "no action"
+            is MasterActionExecutor.PrepareResult.Preview -> {
+                var failure: String? = null
+                val result = masterActionExecutor.confirm(
+                    bolusId = prepared.bolusId,
+                    source = Sources.Garmin,
+                    onError = { failure = it.comment }
+                )
+                when {
+                    failure != null                                        -> failure
+                    result is MasterActionExecutor.ConfirmResult.Delivered -> null
+                    else                                                   -> result.toString()
+                }
+            }
+        }.also { aapsLogger.info(LTag.GARMIN, "running mode $mode ($durationMinutes min) from the watch: ${it ?: "done"}") }
+    }
 
     /** Tells the loop algorithm that the pump is physically connected. */
     override fun connectPump() {
