@@ -807,6 +807,7 @@ class GarminRequests(
         e.hrvMetric?.let { put("hrvMetric", it) }
         e.hrvAtMs?.let { put("hrvAt", it) }
         e.hrvBaselineMs?.let { put("hrvBase", it.roundToInt()) }
+        e.modeEndsAtMs?.let { put("modeEnd", it) }
     }
 
     /** % of the readings inside [low, high] (mg/dL), for the outer ring of the Pilot watch face. */

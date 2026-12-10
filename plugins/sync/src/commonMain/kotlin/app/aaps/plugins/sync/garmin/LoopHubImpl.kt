@@ -302,6 +302,10 @@ class LoopHubImpl(
             dkaStatus.current(now)?.let { extras = extras.copy(dkaRisk = it.risk, dkaReason = it.reason) }
             ketoneInput.lastValue(now)?.let { extras = extras.copy(ketoneText = it.text, ketoneAtMs = it.timestampMs) }
         }
+        part("mode") {
+            val notes = persistenceLayer.getTherapyEventDataFromTime(now - T.hours(12).msecs(), TE.Type.NOTE, ascending = false)
+            GarminActiveTherapyMode.detectWithEnd(notes, now)?.let { extras = extras.copy(modeEndsAtMs = it.endsAtMs) }
+        }
         part("hrv") {
             hrvStatus.current(now)?.let {
                 extras = extras.copy(hrvMs = it.valueMs, hrvMetric = it.metric, hrvAtMs = it.measuredAtMs, hrvBaselineMs = it.baselineMs)
