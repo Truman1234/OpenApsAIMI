@@ -29,6 +29,8 @@ data class SmbHistoryStep(val t: Long, val u: Double)
  * @param tirWeek, meanWeekMgdl the same as today, for the last 7 days before today; sdTodayMgdl the standard deviation of today.
  * @param tddDays insulin of each of the last days in U, oldest first; tddBasalToday and tddBolusToday split today.
  * @param sensorChangeMs time of the last sensor change; the same for cannula, insulin (reservoir) and pump battery.
+ * @param hrvMs the HRV that AIMI uses, in ms, with [hrvMetric] (`RMSSD` or `SDNN`), the time of the newest
+ *   sample in [hrvAtMs] and the person's own baseline in [hrvBaselineMs].
  */
 data class GarminAimiExtras(
     val tempTargetMgdl: Double? = null,
@@ -54,6 +56,10 @@ data class GarminAimiExtras(
     val tddDays: List<Double>? = null,
     val tddBasalToday: Double? = null,
     val tddBolusToday: Double? = null,
+    val hrvMs: Double? = null,
+    val hrvMetric: String? = null,
+    val hrvAtMs: Long? = null,
+    val hrvBaselineMs: Double? = null,
 )
 
 /** Abstraction from all the functionality we need from the AAPS app. */

@@ -4,6 +4,8 @@ import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 
 import app.aaps.core.data.model.HR
 import app.aaps.core.data.model.SC
+import app.aaps.core.interfaces.aps.HrvStatus
+import app.aaps.core.interfaces.aps.HrvStatusSnapshot
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
@@ -56,6 +58,8 @@ class HealthContextRepository @Inject constructor(
     private val pipelineFeed: PhysioPipelineFeed,
     // The sleep and HRV switches of the physio card. See PhysioDataSwitches.
     private val preferences: Preferences,
+    // Shows the HRV that AIMI uses on the Garmin watch. Read only by display code.
+    private val hrvStatus: HrvStatus,
     private val aapsLogger: AAPSLogger
 ) : AimiHealthContext {
 
@@ -222,6 +226,20 @@ class HealthContextRepository @Inject constructor(
             ?: if (hrvWarmup) lastSnapshot.hrvMetric else HrvMetric.RMSSD
         val hrvBaseline = baselineModel.getCurrentBaseline().hrvRMSSD
         val hrvDepression = HrvDepression.of(hrv, hrvBaseline)
+        // Only a real reading of this run is shown, never a value carried forward by the warm-up.
+        hrvList.lastOrNull()?.let { newest ->
+            if (hrv > 0) {
+                hrvStatus.update(
+                    HrvStatusSnapshot(
+                        valueMs = hrv,
+                        metric = hrvMetric.name,
+                        measuredAtMs = newest.timestamp,
+                        baselineMs = hrvBaseline.mean.takeIf { hrvBaseline.sampleCount > 0 && it > 0 },
+                        updatedAtMs = aimiWallClockMs(),
+                    )
+                )
+            }
+        }
 
         val rhr = when {
             rhrList.isNotEmpty() -> rhrList.minByOrNull { it.bpm }?.bpm ?: 60

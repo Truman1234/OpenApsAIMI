@@ -15,6 +15,7 @@ import app.aaps.core.data.ue.Action
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.data.ue.ValueWithUnit
 import app.aaps.core.interfaces.aps.DkaStatus
+import app.aaps.core.interfaces.aps.HrvStatus
 import app.aaps.core.interfaces.aps.KetoneInput
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.bolus.BatchAction
@@ -85,6 +86,7 @@ class LoopHubImpl(
     private val userEntryLogger: UserEntryLogger,
     private val tddCalculator: TddCalculator,
     private val dkaStatus: DkaStatus,
+    private val hrvStatus: HrvStatus,
     private val ketoneInput: KetoneInput,
     private val activePlugin: ActivePlugin,
     @ApplicationScope private val appScope: CoroutineScope
@@ -299,6 +301,11 @@ class LoopHubImpl(
         part("dka") {
             dkaStatus.current(now)?.let { extras = extras.copy(dkaRisk = it.risk, dkaReason = it.reason) }
             ketoneInput.lastValue(now)?.let { extras = extras.copy(ketoneText = it.text, ketoneAtMs = it.timestampMs) }
+        }
+        part("hrv") {
+            hrvStatus.current(now)?.let {
+                extras = extras.copy(hrvMs = it.valueMs, hrvMetric = it.metric, hrvAtMs = it.measuredAtMs, hrvBaselineMs = it.baselineMs)
+            }
         }
         extras
     }
