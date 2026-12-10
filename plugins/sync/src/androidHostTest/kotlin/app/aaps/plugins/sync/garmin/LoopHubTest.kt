@@ -19,6 +19,7 @@ import app.aaps.core.data.ue.Sources
 import app.aaps.core.data.ue.ValueWithUnit
 import app.aaps.core.interfaces.aps.AutosensDataStore
 import app.aaps.core.interfaces.aps.DkaStatus
+import app.aaps.core.interfaces.aps.HrvStatus
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.KetoneInput
 import app.aaps.core.interfaces.aps.Loop
@@ -92,6 +93,7 @@ class LoopHubTest : TestBase() {
     @Mock lateinit var userEntryLogger: UserEntryLogger
     @Mock lateinit var tddCalculator: TddCalculator
     @Mock lateinit var dkaStatus: DkaStatus
+    @Mock lateinit var hrvStatus: HrvStatus
     @Mock lateinit var ketoneInput: KetoneInput
     @Mock lateinit var activePlugin: ActivePlugin
 
@@ -109,7 +111,7 @@ class LoopHubTest : TestBase() {
         loopHub = LoopHubImpl(
             aapsLogger, commandQueue, constraints, iobCobCalculator, loop, config, processedDeviceStatusData,
             profileFunction, profileUtil, persistenceLayer, preferences, processedTbrEbData,
-            masterActionExecutor, userEntryLogger, tddCalculator, dkaStatus, ketoneInput, activePlugin, testScope
+            masterActionExecutor, userEntryLogger, tddCalculator, dkaStatus, hrvStatus, ketoneInput, activePlugin, testScope
         )
         loopHub.nowMs = { clock.millis() }
     }

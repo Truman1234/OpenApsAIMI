@@ -803,6 +803,10 @@ class GarminRequests(
         e.tddDays?.let { days -> putJsonArray("tddDays") { days.forEach { add(round(it * 10.0) / 10.0) } } }
         e.tddBasalToday?.let { put("tddBasal", round(it * 10.0) / 10.0) }
         e.tddBolusToday?.let { put("tddBolus", round(it * 10.0) / 10.0) }
+        e.hrvMs?.let { put("hrv", it.roundToInt()) }
+        e.hrvMetric?.let { put("hrvMetric", it) }
+        e.hrvAtMs?.let { put("hrvAt", it) }
+        e.hrvBaselineMs?.let { put("hrvBase", it.roundToInt()) }
     }
 
     /** % of the readings inside [low, high] (mg/dL), for the outer ring of the Pilot watch face. */
