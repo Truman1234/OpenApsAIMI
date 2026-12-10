@@ -52,7 +52,7 @@ Empfohlene Reihenfolge:
 6. L-3 Libre-Backfill Stufe 2.
 7. L-4 und L-5 Backfill Stufen 3 und 4.
 8. W-3 bis W-8 restliche Watch-Punkte.
-9. LA-W7 ff. Ausbau Live Activity und Widgets (LA-W4 bis W6 erledigt, LA-W8/W9 gemergt (PR #17), LA-W7 zurückgestellt).
+9. LA-W7 ff. Ausbau Live Activity und Widgets (LA-W4 bis W6 erledigt, LA-W8/W9 gemergt (PR #17), LA-W7 zurückgestellt, LA-W10 großes Widget wie iAPS geprüft).
 10. I-1 ff. übrige iPhone-Punkte.
 
 ---
@@ -211,6 +211,7 @@ Grundlage seit Upstream 14.11.2026: `docs/kmp-migration/widget-live-activity.md`
 - **LA-W7 (zurückgestellt, Chris 06.12.):** Vorhersagelinien in der Kurve. Erst Widgets testen, Linien später.
 - **LA-W8 (gebaut und gemergt 06.12., PR #17 → `6f2f94ef95`; Mac: 225 iOS-Tests grün, APK und Xcode-Build OK; Gerätetest offen):** Widgets pro Instanz einstellbar (`AppIntentConfiguration`, lange drücken > „Widget bearbeiten“): Chips, IOB/COB, TIR und TDD heute, Eventual, DKA niedrig, Kurve an/aus und 1–3 h. TIR/TDD/DKA/Eventual stehen in der Widget-Datei, jedes Widget filtert selbst. Kurve mit Zielbereich und farbigen Punkten. Dateien: `ios/app/LiveActivity/AapsHomeWidget.swift`, `homewidget/HomeWidgetPublisher.kt`, `HomeWidgetPlugin.kt`. Abnahme: Widget auf dem iPhone bearbeiten, Schalter wirken.
 - **LA-W9 (teilweise, PR #17):** DKA-Risiko ab WARNING immer sichtbar (Live Activity und Widgets, auch mit Schalter aus); deutsche Texte der Live-Activity-Einstellungen in `values-de-rDE/strings_ios_fork.xml` (außerhalb von Crowdin). Offen: Neustart-Knopf, Hinweis bei abgelaufener Activity, deutsche Texte im Widget-Bearbeiten-Dialog (brauchen String-Katalog).
+- **LA-W10 Großes Homescreen-Widget wie in iAPS (neu 09.12., Prüfung erledigt, noch nichts gebaut):** Wunsch: ein großes Homescreen-Widget wie in iAPS. Befund: iAPS (main, dev, alpha, Stand 08.12.2026) hat kein Homescreen-Widget, nur die Live Activity, deren Sperrbildschirm-Ansicht mit eingeschalteter Kurve groß wird (3 h BZ, Zielbereich, Vorhersagelinien IOB/ZT/COB/UAM, Achsen mit Stunden). AIMI hat bereits ein großes Homescreen-Widget (`systemLarge` in `ios/app/LiveActivity/AapsHomeWidget.swift`, PR #17): BZ, Chips, IOB/COB, Extras, Punktkurve 1–3 h ohne Achsen. Vorschlag: (a) großes Widget ausbauen: Kurve mit Zeit- und BZ-Achse, Jetzt-Linie, Vorhersagelinien (= LA-W7, Daten aus dem Loop-Ergebnis in die Widget-Datei, Größenlimit beachten), optional Basal/Bolus-Leiste; (b) dieselbe Kurve in der Live Activity (Sperrbildschirm). Dateien: `AapsHomeWidget.swift`, `AapsLiveActivityWidget.swift` (`MiniChart`), `HomeWidgetPublisher.kt`, `WidgetStateExport`. Abnahme: großes Widget auf dem iPhone zeigt Kurve mit Achsen und Vorhersage, bleibt bei altem Wert grau. Offen: Chris bestätigt, welches iAPS-Widget gemeint ist (Screenshot).
 - Regeln: keine Therapieaktionen aus Widget oder Live Activity, kein Push-Server.
 
 ---
