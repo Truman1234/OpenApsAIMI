@@ -1015,7 +1015,8 @@ class GarminPluginTest : TestBaseWithProfile() {
                 tempTargetMgdl = 80.0, tempTargetMinutes = 25, eventualMgdl = 112.4,
                 tirToday = listOf(2, 93, 5), meanTodayMgdl = 128.6, tddToday = 21.37, tddAverage = 34.04,
                 dkaRisk = "WATCH", ketoneText = "0.4 mmol/L", ketoneAtMs = 5000L,
-                hrvMs = 20.4, hrvMetric = "RMSSD", hrvAtMs = 6000L, hrvBaselineMs = 27.6
+                hrvMs = 20.4, hrvMetric = "RMSSD", hrvAtMs = 6000L, hrvBaselineMs = 27.6,
+                modeEndsAtMs = 7000L
             )
         )
         val plain = gp.onSgv(createUri(mapOf("count" to "1", "brief_mode" to "true"))).toString()
@@ -1037,6 +1038,7 @@ class GarminPluginTest : TestBaseWithProfile() {
         assertTrue(json.contains("\"hrvMetric\":\"RMSSD\""), json)
         assertTrue(json.contains("\"hrvAt\":6000"), json)
         assertTrue(json.contains("\"hrvBase\":28"), json)
+        assertTrue(json.contains("\"modeEnd\":7000"), json)
         verify(loopHub, times(1)).aimiExtras()
         verify(loopHub, times(2)).getGlucoseValues(any(), eq(false))
         verify(loopHub, atLeastOnce()).glucoseUnit

@@ -31,6 +31,7 @@ data class SmbHistoryStep(val t: Long, val u: Double)
  * @param sensorChangeMs time of the last sensor change; the same for cannula, insulin (reservoir) and pump battery.
  * @param hrvMs the HRV that AIMI uses, in ms, with [hrvMetric] (`RMSSD` or `SDNN`), the time of the newest
  *   sample in [hrvAtMs] and the person's own baseline in [hrvBaselineMs].
+ * @param modeEndsAtMs when the active AIMI mode (`mode` in `/sgv.json`) ends.
  */
 data class GarminAimiExtras(
     val tempTargetMgdl: Double? = null,
@@ -60,6 +61,7 @@ data class GarminAimiExtras(
     val hrvMetric: String? = null,
     val hrvAtMs: Long? = null,
     val hrvBaselineMs: Double? = null,
+    val modeEndsAtMs: Long? = null,
 )
 
 /** Abstraction from all the functionality we need from the AAPS app. */

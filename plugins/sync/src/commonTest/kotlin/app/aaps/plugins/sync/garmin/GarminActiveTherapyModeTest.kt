@@ -64,4 +64,18 @@ class GarminActiveTherapyModeTest {
         assertNull(GarminActiveTherapyMode.detect(emptyList(), t0))
         assertNull(GarminActiveTherapyMode.detect(listOf(note("lunch", t0, 60)), t0 + 61 * min))
     }
+
+    /** The end is the note's start plus its window; with two running notes of one mode the later end wins. */
+    @Test
+    fun endOfTheActiveMode() {
+        assertEquals(
+            GarminActiveTherapyMode.ActiveMode("SPORT", t0 + 120 * min),
+            GarminActiveTherapyMode.detectWithEnd(listOf(note("sport", t0, 120)), t0 + 10 * min)
+        )
+        val twoSport = listOf(note("sport", t0, 60), note("sport", t0 + 30 * min, 60))
+        assertEquals(t0 + 90 * min, GarminActiveTherapyMode.detectWithEnd(twoSport, t0 + 40 * min)?.endsAtMs)
+        assertEquals(t0 + 60 * min, GarminActiveTherapyMode.detectWithEnd(listOf(note("fcl", t0, 0)), t0)?.endsAtMs)
+        assertEquals(t0 + 90 * min, GarminActiveTherapyMode.detectWithEnd(listOf(note("coffee", t0, 0)), t0)?.endsAtMs)
+        assertNull(GarminActiveTherapyMode.detectWithEnd(listOf(note("sport", t0, 60)), t0 + 61 * min))
+    }
 }
