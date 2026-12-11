@@ -85,6 +85,8 @@ class GarminPluginTest : TestBaseWithProfile() {
         verify(loopHub, atMost(6)).lowGlucoseMark
         verify(loopHub, atMost(6)).highGlucoseMark
         verify(loopHub, atMost(6)).currentProfile
+        // A temp target from the watch reads the unit to check the hard limits.
+        verify(loopHub, atMost(20)).glucoseUnit
         verifyNoMoreInteractions(loopHub)
     }
 
@@ -257,14 +259,69 @@ class GarminPluginTest : TestBaseWithProfile() {
 
     @Test
     fun testOnPostTempTarget() {
-        gp.onPostTempTarget(createUri(mapOf("target" to 7.5, "duration" to 45)))
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        whenever(loopHub.glucoseUnit).thenReturn(GlucoseUnit.MMOL)
+        assertEquals("", textPlugin(client = false).onPostTempTarget(createUri(mapOf("target" to 7.5, "duration" to 45))))
         verify(loopHub).postTempTarget(7.5, 45)
     }
 
     @Test
     fun testOnPostTempTarget_NoValuesCancels() {
-        gp.onPostTempTarget(createUri(mapOf()))
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        assertEquals("", textPlugin(client = false).onPostTempTarget(createUri(mapOf())))
         verify(loopHub).postTempTarget(0.0, 0)
+    }
+
+    // A temp target from the watch: needs the request key like a bolus, refused on a client, and a
+    // value outside the temp target hard limits is refused (not clamped).
+    @Test
+    fun testOnPostTempTarget_WithoutKeyIsRefused() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("")
+        whenever(loopHub.glucoseUnit).thenReturn(GlucoseUnit.MGDL)
+        assertEquals(
+            "{\"ok\":false,\"error\":\"key\"}",
+            textPlugin(client = false).onPostTempTarget(createUri(mapOf("target" to 140, "duration" to 60)))
+        )
+        assertEquals(
+            "The Garmin watch asked for a temp target of 140 for 60 min. Nothing was changed: this needs a request key in the Garmin settings.",
+            postedNotice(NotificationId.GARMIN_BOLUS)
+        )
+        verify(loopHub, never()).postTempTarget(any(), any())
+    }
+
+    @Test
+    fun testOnPostTempTarget_OnClientIsRefused() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        whenever(loopHub.glucoseUnit).thenReturn(GlucoseUnit.MGDL)
+        assertEquals(
+            "{\"ok\":false,\"error\":\"client\"}",
+            textPlugin(client = true).onPostTempTarget(createUri(mapOf("target" to 140, "duration" to 60)))
+        )
+        verify(loopHub, never()).postTempTarget(any(), any())
+    }
+
+    @Test
+    fun testOnPostTempTarget_OutsideLimitsIsRefused() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        whenever(loopHub.glucoseUnit).thenReturn(GlucoseUnit.MGDL)
+        val plugin = textPlugin(client = false)
+        val refused = "{\"ok\":false,\"error\":\"limits\"}"
+        assertEquals(refused, plugin.onPostTempTarget(createUri(mapOf("target" to 190, "duration" to 60))))
+        assertEquals(refused, plugin.onPostTempTarget(createUri(mapOf("target" to 70, "duration" to 60))))
+        assertEquals(refused, plugin.onPostTempTarget(createUri(mapOf("target" to 140, "duration" to 1441))))
+        verify(loopHub, never()).postTempTarget(any(), any())
+        assertEquals("", plugin.onPostTempTarget(createUri(mapOf("target" to 180, "duration" to 1440))))
+        verify(loopHub).postTempTarget(180.0, 1440)
+    }
+
+    @Test
+    fun testOnPostTempTarget_MmolLimits() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        whenever(loopHub.glucoseUnit).thenReturn(GlucoseUnit.MMOL)
+        val plugin = textPlugin(client = false)
+        assertEquals("", plugin.onPostTempTarget(createUri(mapOf("target" to 10.0, "duration" to 30))))
+        verify(loopHub).postTempTarget(10.0, 30)
+        assertEquals("{\"ok\":false,\"error\":\"limits\"}", plugin.onPostTempTarget(createUri(mapOf("target" to 10.1, "duration" to 30))))
     }
 
     private fun createGlucoseValue(timestamp: Instant, value: Double = 93.0) = GV(
@@ -632,9 +689,29 @@ class GarminPluginTest : TestBaseWithProfile() {
     }
 
     @Test
+    fun testOnPostMode_WithoutKeyIsRefused() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("")
+        val uri = createUri(mapOf("mode" to "sport", "duration" to "45"))
+        assertEquals("{\"ok\":false,\"error\":\"key\"}", textPlugin(client = false).onPostMode(uri))
+        assertEquals(
+            "The Garmin watch asked for the AIMI mode sport for 45 min. Nothing was changed: this needs a request key in the Garmin settings.",
+            postedNotice(NotificationId.GARMIN_BOLUS)
+        )
+        verify(loopHub, never()).postTherapyMode(any(), any())
+    }
+
+    @Test
+    fun testOnPostMode_OnClientIsRefused() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        val uri = createUri(mapOf("mode" to "sport", "duration" to "45"))
+        assertEquals("{\"ok\":false,\"error\":\"client\"}", textPlugin(client = true).onPostMode(uri))
+        verify(loopHub, never()).postTherapyMode(any(), any())
+    }
+
+    @Test
     fun testOnPostMode_Lunch() {
         val uri = createUri(mapOf("mode" to "lunch", "duration" to "60"))
-        assertEquals("""{"ok":true,"mode":"lunch","duration":60}""", gp.onPostMode(uri))
+        assertEquals("""{"ok":true,"mode":"lunch","duration":60}""", modePlugin().onPostMode(uri))
         verify(loopHub).postTherapyMode("lunch", 60)
         verify(loopHub, times(0)).postTempTarget(any(), any())
     }
@@ -642,7 +719,7 @@ class GarminPluginTest : TestBaseWithProfile() {
     @Test
     fun testOnPostMode_FclDefaultDuration() {
         val uri = createUri(mapOf("mode" to "FCL"))
-        assertEquals("""{"ok":true,"mode":"fcl","duration":30}""", gp.onPostMode(uri))
+        assertEquals("""{"ok":true,"mode":"fcl","duration":30}""", modePlugin().onPostMode(uri))
         verify(loopHub).postTherapyMode("fcl", 30)
         verify(loopHub).postTempTarget(80.0, 30)
     }
@@ -650,7 +727,7 @@ class GarminPluginTest : TestBaseWithProfile() {
     @Test
     fun testOnPostMode_Sport() {
         val uri = createUri(mapOf("mode" to "sport", "duration" to "120"))
-        assertEquals("""{"ok":true,"mode":"sport","duration":120}""", gp.onPostMode(uri))
+        assertEquals("""{"ok":true,"mode":"sport","duration":120}""", modePlugin().onPostMode(uri))
         verify(loopHub).postTherapyMode("sport", 120)
         verify(loopHub, times(0)).postTempTarget(any(), any())
     }
@@ -659,7 +736,7 @@ class GarminPluginTest : TestBaseWithProfile() {
     @Test
     fun testOnPostMode_CoffeeDefaultDuration() {
         val uri = createUri(mapOf("mode" to "Coffee"))
-        assertEquals("""{"ok":true,"mode":"coffee","duration":90}""", gp.onPostMode(uri))
+        assertEquals("""{"ok":true,"mode":"coffee","duration":90}""", modePlugin().onPostMode(uri))
         verify(loopHub).postTherapyMode("coffee", 90)
         verify(loopHub, times(0)).postTempTarget(any(), any())
     }
@@ -674,7 +751,7 @@ class GarminPluginTest : TestBaseWithProfile() {
     @Test
     fun testOnPostMode_Stop() {
         val uri = createUri(mapOf("mode" to "stop"))
-        assertEquals("""{"ok":true,"mode":"stop","duration":1}""", gp.onPostMode(uri))
+        assertEquals("""{"ok":true,"mode":"stop","duration":1}""", modePlugin().onPostMode(uri))
         verify(loopHub).postTherapyMode("stop", 1)
     }
 
@@ -699,6 +776,12 @@ class GarminPluginTest : TestBaseWithProfile() {
     // A client only shows values. Carbs or a pump disconnect stored there would never reach the master, and the watch
     // cannot show why, so the phone says it.
     private fun clientPlugin(): GarminPlugin = textPlugin(client = true)
+
+    /** A main phone with a request key: a mode from the watch is accepted. */
+    private fun modePlugin(): GarminPlugin {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        return textPlugin(client = false)
+    }
 
     private fun textPlugin(client: Boolean): GarminPlugin {
         whenever(config.AAPSCLIENT).thenReturn(client)
