@@ -409,6 +409,16 @@ class LoopHubTest : TestBase() {
     }
 
     @Test
+    fun testCheckBolus_IsLimitedAndGivesNothing() {
+        whenever(constraints.applyBolusConstraints(any())).thenAnswer { ConstraintObject(10.0, aapsLogger) }
+        assertEquals(10.0, loopHub.checkBolus(12.0))
+        assertEquals(0.0, loopHub.checkBolus(Double.NaN))
+        assertEquals(0.0, loopHub.checkBolus(-1.0))
+        verify(constraints).applyBolusConstraints(any())
+        verifyNoInteractions(masterActionExecutor)
+    }
+
+    @Test
     fun testPostBolus_IsLimitedAndSentThroughTheExecutor() = runTest {
         whenever(constraints.applyBolusConstraints(any())).thenAnswer { ConstraintObject(10.0, aapsLogger) }
         assertEquals(10.0, loopHub.postBolus(12.0) { })

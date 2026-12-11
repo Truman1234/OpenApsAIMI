@@ -163,6 +163,13 @@ interface LoopHub {
      */
     fun postBolus(bolus: Double, onNotDelivered: (String) -> Unit): Double
 
+    /**
+     * The amount a bolus of [bolus] U would give after the bolus constraints (max bolus), without
+     * giving anything. 0.0 when no bolus is allowed now. The watch shows it before the second
+     * confirmation.
+     */
+    fun checkBolus(bolus: Double): Double
+
     /** Stores or cancels a temporary target. A target or duration of zero cancels the current one. */
     fun postTempTarget(target: Double, duration: Int)
 

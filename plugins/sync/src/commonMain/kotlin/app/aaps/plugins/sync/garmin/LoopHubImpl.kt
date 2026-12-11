@@ -491,6 +491,11 @@ class LoopHubImpl(
         }
     }
 
+    override fun checkBolus(bolus: Double): Double {
+        if (!bolus.isFinite() || bolus <= 0.0) return 0.0
+        return constraintChecker.applyBolusConstraints(ConstraintObject(bolus, aapsLogger)).value().coerceAtLeast(0.0)
+    }
+
     /**
      * Limits the bolus with the bolus constraints (max bolus) and sends it through the shared executor,
      * the same path as a fixed-amount bolus from the phone: it logs the user entry and refuses the bolus

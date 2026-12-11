@@ -39,6 +39,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.round
 import kotlin.math.roundToInt
+import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -105,6 +106,16 @@ class GarminRequests(
     /** When the last watch bolus was sent on, see [BOLUS_REPEAT_BLOCK_MS]. */
     @Volatile
     private var lastWatchBolusMs: Long? = null
+
+    /** A bolus the watch checked, waiting for the second confirmation, see [onPostBolus]. */
+    private data class PendingBolus(val token: String, val units: Double, val untilMs: Long)
+
+    @Volatile
+    private var pendingBolus: PendingBolus? = null
+
+    /** Makes the one time token of a checked bolus. A test sets its own. */
+    @VisibleForTesting
+    var newBolusToken: () -> String = { Random.nextInt(100_000, 1_000_000).toString() }
 
     private val glucoseUnitStr get() = if (loopHub.glucoseUnit == GlucoseUnit.MGDL) "mgdl" else "mmoll"
     private val garminAapsKey get() = preferences.get(GarminStringKey.RequestKey)
@@ -541,13 +552,21 @@ class GarminRequests(
     }
 
     /**
-     * A bolus asked for by the watch (`bolus` in U).
+     * A bolus asked for by the watch (`bolus` in U), in two steps like the AAPS bolus on a wear watch:
+     *
+     * 1. `step=check`: nothing is given. AAPS applies the bolus limits and answers
+     *    `{"ok":true,"check":true,"bolus":<allowed>,"token":"<t>"}`. The watch shows the allowed amount
+     *    and asks a second time.
+     * 2. `token=<t>` with the same `bolus`: only now is the bolus given. The token works once and only
+     *    for [BOLUS_CONFIRM_MS].
+     *
+     * A bolus without a valid token is refused, so one request alone can never give insulin.
      *
      * The local HTTP server has no other protection than the request key, and any app on the phone can
      * reach it. So a bolus is refused unless a request key is set in the Garmin settings, and it is
      * always refused on a client, where it would only be written down and never reach the pump. The
-     * amount is limited by the max bolus, like every other bolus. The watch cannot show why a bolus was
-     * refused or limited, so the phone says it with a notification.
+     * amount is limited by the max bolus, like every other bolus. The watch cannot show every reason,
+     * so the phone says it with a notification.
      */
     fun onPostBolus(query: GarminQuery): String {
         val bolus = queryDouble(query, "bolus", 0.0)
@@ -569,7 +588,26 @@ class GarminRequests(
             refuseBolus(rh.gs(SyncStrings.garmin_bolus_too_soon, asked))
             return BOLUS_REFUSED_JSON
         }
-        val given = loopHub.postBolus(bolus) { reason ->
+        if (query["step"] == "check") {
+            val allowed = loopHub.checkBolus(bolus)
+            if (allowed <= 0.0) {
+                pendingBolus = null
+                refuseBolus(rh.gs(SyncStrings.garmin_bolus_refused_by_limits, asked))
+                return BOLUS_REFUSED_JSON
+            }
+            val token = newBolusToken()
+            pendingBolus = PendingBolus(token, allowed, now + BOLUS_CONFIRM_MS)
+            return "{\"ok\":true,\"check\":true,\"bolus\":$allowed,\"token\":\"$token\"}"
+        }
+        // Step 2: the token must belong to a check of the same amount, and works only once.
+        val pending = pendingBolus
+        pendingBolus = null
+        val token = query["token"]
+        if (pending == null || token == null || token != pending.token || now > pending.untilMs || abs(bolus - pending.units) > 1e-6) {
+            refuseBolus(rh.gs(SyncStrings.garmin_bolus_not_confirmed, asked))
+            return BOLUS_REFUSED_JSON
+        }
+        val given = loopHub.postBolus(pending.units) { reason ->
             refuseBolus(rh.gs(SyncStrings.garmin_bolus_not_delivered, asked, reason))
         }
         if (given <= 0.0) {
@@ -577,7 +615,7 @@ class GarminRequests(
             return BOLUS_REFUSED_JSON
         }
         lastWatchBolusMs = now
-        if (given < bolus) {
+        if (given < pending.units) {
             refuseBolus(rh.gs(SyncStrings.garmin_bolus_limited, asked, rh.gs(InterfacesStrings.format_insulin_units, given)))
         }
         return "{\"ok\":true,\"bolus\":$given}"
@@ -906,6 +944,9 @@ class GarminRequests(
 
         /** A new watch bolus is refused this long after the last one: long enough to stop a retry. */
         const val BOLUS_REPEAT_BLOCK_MS = 60_000L
+
+        /** How long the watch has for the second bolus confirmation after the check. */
+        const val BOLUS_CONFIRM_MS = 60_000L
 
         /** The longest temp target the watch may set, in minutes. */
         const val TEMP_TARGET_MAX_MIN = 24 * 60
