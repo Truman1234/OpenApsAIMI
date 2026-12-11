@@ -24,6 +24,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -443,6 +444,26 @@ class GarminPluginTest : TestBaseWithProfile() {
         params["test"] = true
         val uri = createUri(params)
         gp.receiveHeartRate(uri)
+    }
+
+    @Test
+    fun testOnTherapyChanged_WithoutKeySendsNothing() {
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("")
+        gp.onTherapyChanged()
+        // No key: the messenger is never even created.
+        assertNull(gp.garminMessengerField)
+    }
+
+    @Test
+    fun testOnTherapyChanged_PushesToTheWatches() {
+        val messenger = mock<GarminMessenger>()
+        gp.garminMessengerField = messenger
+        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        whenever(loopHub.getGlucoseValues(any(), eq(true))).thenReturn(emptyList())
+        gp.onTherapyChanged()
+        verify(messenger).sendMessage(any<Map<String, Any>>())
+        verify(loopHub).getGlucoseValues(any(), eq(true))
+        verify(loopHub).isConnected
     }
 
     @Test

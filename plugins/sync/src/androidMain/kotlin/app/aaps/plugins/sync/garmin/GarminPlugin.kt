@@ -3,6 +3,9 @@ package app.aaps.plugins.sync.garmin
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import app.aaps.core.data.model.GV
+import app.aaps.core.data.model.RM
+import app.aaps.core.data.model.TE
+import app.aaps.core.data.model.TT
 import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.db.PersistenceLayer
@@ -31,9 +34,12 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import java.net.HttpURLConnection
 import java.net.SocketAddress
 import java.net.URI
@@ -136,6 +142,7 @@ class GarminPlugin(
         )
     }
 
+    @OptIn(FlowPreview::class)
     override suspend fun onStart() {
         super.onStart()
         aapsLogger.info(LTag.GARMIN, "start")
@@ -151,6 +158,15 @@ class GarminPlugin(
             .collectResilient(scope, aapsLogger, LTag.GARMIN) { sendPhoneAppMessage() }
         persistenceLayer.observeChanges(GV::class)
             .collectResilient(scope, aapsLogger, LTag.GARMIN, block = ::onNewBloodGlucose)
+        // A temp target, a therapy event (AIMI mode) or a loop mode changed: tell the watches at once,
+        // so a face does not show an old temp target or mode until its next 5 min fetch.
+        merge(
+            persistenceLayer.observeChanges(TT::class),
+            persistenceLayer.observeChanges(TE::class),
+            persistenceLayer.observeChanges(RM::class)
+        )
+            .debounce(THERAPY_PUSH_DEBOUNCE_MS)
+            .collectResilient(scope, aapsLogger, LTag.GARMIN) { onTherapyChanged() }
         setupHttpServer()
         if (garminAapsKey.isNotEmpty())
             setupGarminMessenger()
@@ -197,6 +213,14 @@ class GarminPlugin(
     /** New glucose values were stored: wakes a watch request that waits for them. */
     @VisibleForTesting
     fun onNewBloodGlucose(glucoseValues: List<GV>) = requests.onNewBloodGlucose(glucoseValues)
+
+    /** A temp target, an AIMI mode or the loop mode changed: the watches fetch the new state. */
+    @VisibleForTesting
+    fun onTherapyChanged() {
+        if (garminAapsKey.isEmpty()) return
+        aapsLogger.info(LTag.GARMIN, "therapy changed, telling the watches")
+        sendPhoneAppMessage()
+    }
 
     @VisibleForTesting
     fun onConnectDevice(device: GarminDevice) {
@@ -287,4 +311,9 @@ class GarminPlugin(
         icon = pluginDescription.icon
     )
 
+    companion object {
+
+        /** Changes often come in a burst (for example a mode note and its temp target): push once. */
+        const val THERAPY_PUSH_DEBOUNCE_MS = 3_000L
+    }
 }
