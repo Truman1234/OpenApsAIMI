@@ -868,7 +868,8 @@ class GarminPluginTest : TestBaseWithProfile() {
     }
 
     // A watch bolus: refused on a client and without a request key (any app on the phone can reach the
-    // local server), and always limited by the bolus constraints in LoopHub.postBolus.
+    // local server), checked first (LoopHub.checkBolus) and only given after a second confirmation with the
+    // token of that check, and always limited by the bolus constraints in LoopHub.postBolus.
     @Test
     fun testOnPostBolus_OnClientIsRefused() {
         whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
@@ -889,33 +890,63 @@ class GarminPluginTest : TestBaseWithProfile() {
         )
     }
 
-    @Test
-    fun testOnPostBolus_WithKeyIsGiven() {
+    /** Step 1 of a watch bolus: AAPS checks the limits and gives a token, nothing is given yet. */
+    private fun checkBolus(plugin: GarminPlugin, bolus: String, allowed: Double) {
+        whenever(loopHub.checkBolus(eq(bolus.toDouble()))).thenReturn(allowed)
+        plugin.requests.newBolusToken = { "123456" }
+        assertEquals(
+            "{\"ok\":true,\"check\":true,\"bolus\":$allowed,\"token\":\"123456\"}",
+            plugin.onPostBolus(createUri(mapOf("bolus" to bolus, "step" to "check")))
+        )
+        verify(loopHub).checkBolus(eq(bolus.toDouble()))
+        verify(loopHub, never()).postBolus(any(), any())
+    }
+
+    private fun bolusPlugin(): GarminPlugin {
         whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        return textPlugin(client = false).also { it.clock = clock }
+    }
+
+    @Test
+    fun testOnPostBolus_CheckedAndConfirmedIsGiven() {
+        val plugin = bolusPlugin()
+        checkBolus(plugin, "1.5", 1.5)
         whenever(loopHub.postBolus(eq(1.5), any())).thenReturn(1.5)
-        assertEquals("{\"ok\":true,\"bolus\":1.5}", textPlugin(client = false).onPostBolus(createUri(mapOf("bolus" to "1.5"))))
+        assertEquals("{\"ok\":true,\"bolus\":1.5}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "token" to "123456"))))
         verify(loopHub).postBolus(eq(1.5), any())
         verifyNoInteractions(notificationManager)
     }
 
     @Test
-    fun testOnPostBolus_LimitedIsTold() {
-        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
-        whenever(loopHub.postBolus(eq(12.0), any())).thenReturn(10.0)
-        assertEquals("{\"ok\":true,\"bolus\":10.0}", textPlugin(client = false).onPostBolus(createUri(mapOf("bolus" to "12"))))
-        verify(loopHub).postBolus(eq(12.0), any())
+    fun testOnPostBolus_CheckShowsTheLimitedAmount() {
+        val plugin = bolusPlugin()
+        // The watch asks for 12 U, AAPS allows 10 U: the watch asks again with 10 U.
+        checkBolus(plugin, "12", 10.0)
+        whenever(loopHub.postBolus(eq(10.0), any())).thenReturn(10.0)
+        assertEquals("{\"ok\":true,\"bolus\":10.0}", plugin.onPostBolus(createUri(mapOf("bolus" to "10.0", "token" to "123456"))))
+        verify(loopHub).postBolus(eq(10.0), any())
+        verifyNoInteractions(notificationManager)
+    }
+
+    @Test
+    fun testOnPostBolus_LimitedLaterIsTold() {
+        val plugin = bolusPlugin()
+        checkBolus(plugin, "10", 10.0)
+        whenever(loopHub.postBolus(eq(10.0), any())).thenReturn(8.0)
+        assertEquals("{\"ok\":true,\"bolus\":8.0}", plugin.onPostBolus(createUri(mapOf("bolus" to "10", "token" to "123456"))))
+        verify(loopHub).postBolus(eq(10.0), any())
         assertEquals(
-            "The Garmin watch asked for a bolus of 12.00 U. It was limited to the maximum bolus: 10.00 U.",
+            "The Garmin watch asked for a bolus of 10.00 U. It was limited to the maximum bolus: 8.00 U.",
             postedNotice(NotificationId.GARMIN_BOLUS)
         )
     }
 
     @Test
     fun testOnPostBolus_RefusedByLimitsIsTold() {
-        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
-        whenever(loopHub.postBolus(eq(2.0), any())).thenReturn(0.0)
-        assertEquals("{\"ok\":false}", textPlugin(client = false).onPostBolus(createUri(mapOf("bolus" to "2"))))
-        verify(loopHub).postBolus(eq(2.0), any())
+        val plugin = bolusPlugin()
+        whenever(loopHub.checkBolus(eq(2.0))).thenReturn(0.0)
+        assertEquals("{\"ok\":false}", plugin.onPostBolus(createUri(mapOf("bolus" to "2", "step" to "check"))))
+        verify(loopHub).checkBolus(eq(2.0))
         assertEquals(
             "The Garmin watch asked for a bolus of 2.00 U. No bolus was given: the bolus limits do not allow it now.",
             postedNotice(NotificationId.GARMIN_BOLUS)
@@ -923,32 +954,85 @@ class GarminPluginTest : TestBaseWithProfile() {
     }
 
     @Test
-    fun testOnPostBolus_RepeatWithinAMinuteIsRefused() {
-        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
-        whenever(loopHub.postBolus(eq(1.5), any())).thenReturn(1.5)
-        val plugin = textPlugin(client = false)
-        plugin.clock = clock
-        assertEquals("{\"ok\":true,\"bolus\":1.5}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5"))))
+    fun testOnPostBolus_WithoutCheckIsRefused() {
+        val plugin = bolusPlugin()
+        // One request alone, as an older watch app sends it, never gives insulin.
         assertEquals("{\"ok\":false}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5"))))
+        assertEquals(
+            "The Garmin watch asked for a bolus of 1.50 U. No bolus was given: it was not confirmed a second time on the watch, or the confirmation came too late.",
+            postedNotice(NotificationId.GARMIN_BOLUS)
+        )
+        verify(loopHub, never()).postBolus(any(), any())
+    }
+
+    @Test
+    fun testOnPostBolus_WrongTokenOrAmountIsRefused() {
+        val plugin = bolusPlugin()
+        checkBolus(plugin, "1.5", 1.5)
+        assertEquals("{\"ok\":false}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "token" to "999999"))))
+        // The token is gone after one try, also when it was wrong.
+        assertEquals("{\"ok\":false}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "token" to "123456"))))
+        whenever(loopHub.checkBolus(eq(1.5))).thenReturn(1.5)
+        assertEquals(
+            "{\"ok\":true,\"check\":true,\"bolus\":1.5,\"token\":\"123456\"}",
+            plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "step" to "check")))
+        )
+        assertEquals("{\"ok\":false}", plugin.onPostBolus(createUri(mapOf("bolus" to "2.5", "token" to "123456"))))
+        verify(loopHub, times(2)).checkBolus(eq(1.5))
+        verify(loopHub, never()).postBolus(any(), any())
+    }
+
+    @Test
+    fun testOnPostBolus_LateConfirmationIsRefused() {
+        val plugin = bolusPlugin()
+        checkBolus(plugin, "1.5", 1.5)
+        plugin.clock = Clock.offset(clock, Duration.ofSeconds(61))
+        assertEquals("{\"ok\":false}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "token" to "123456"))))
+        verify(loopHub, never()).postBolus(any(), any())
+    }
+
+    @Test
+    fun testOnPostBolus_TokenWorksOnce() {
+        val plugin = bolusPlugin()
+        checkBolus(plugin, "1.5", 1.5)
+        whenever(loopHub.postBolus(eq(1.5), any())).thenReturn(1.5)
+        assertEquals("{\"ok\":true,\"bolus\":1.5}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "token" to "123456"))))
+        assertEquals("{\"ok\":false}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "token" to "123456"))))
         verify(loopHub).postBolus(eq(1.5), any())
+    }
+
+    @Test
+    fun testOnPostBolus_RepeatWithinAMinuteIsRefused() {
+        val plugin = bolusPlugin()
+        checkBolus(plugin, "1.5", 1.5)
+        whenever(loopHub.postBolus(eq(1.5), any())).thenReturn(1.5)
+        assertEquals("{\"ok\":true,\"bolus\":1.5}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "token" to "123456"))))
+        // Even the check of a new bolus is refused for a minute.
+        assertEquals("{\"ok\":false}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "step" to "check"))))
         assertEquals(
             "The Garmin watch asked for a bolus of 1.50 U less than one minute after the last one. No bolus was given, so a repeated request cannot give it twice. Ask again in a minute if you really want it.",
             postedNotice(NotificationId.GARMIN_BOLUS)
         )
         // A minute later the next one is accepted again.
         plugin.clock = Clock.offset(clock, Duration.ofSeconds(60))
-        assertEquals("{\"ok\":true,\"bolus\":1.5}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5"))))
+        assertEquals(
+            "{\"ok\":true,\"check\":true,\"bolus\":1.5,\"token\":\"123456\"}",
+            plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "step" to "check")))
+        )
+        assertEquals("{\"ok\":true,\"bolus\":1.5}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "token" to "123456"))))
+        verify(loopHub, times(2)).checkBolus(eq(1.5))
         verify(loopHub, times(2)).postBolus(eq(1.5), any())
     }
 
     @Test
     fun testOnPostBolus_NotDeliveredLaterIsTold() {
-        whenever(preferences.get(GarminStringKey.RequestKey)).thenReturn("key")
+        val plugin = bolusPlugin()
+        checkBolus(plugin, "1.5", 1.5)
         whenever(loopHub.postBolus(eq(1.5), any())).thenAnswer {
             it.getArgument<(String) -> Unit>(1)("Loop is suspended")
             1.5
         }
-        assertEquals("{\"ok\":true,\"bolus\":1.5}", textPlugin(client = false).onPostBolus(createUri(mapOf("bolus" to "1.5"))))
+        assertEquals("{\"ok\":true,\"bolus\":1.5}", plugin.onPostBolus(createUri(mapOf("bolus" to "1.5", "token" to "123456"))))
         verify(loopHub).postBolus(eq(1.5), any())
         assertEquals(
             "The Garmin watch asked for a bolus of 1.50 U. It was not given: Loop is suspended",
