@@ -81,7 +81,7 @@ class WatchStepBucketsTest {
     }
 
     @Test
-    fun `no watch rows means null, not zero`() {
+    fun `no watch rows means null not zero`() {
         assertNull(watchStepBuckets(emptyList(), now))
     }
 
