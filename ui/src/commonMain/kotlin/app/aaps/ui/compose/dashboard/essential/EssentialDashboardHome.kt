@@ -2,6 +2,7 @@ package app.aaps.ui.compose.dashboard.essential
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -62,6 +64,7 @@ import app.aaps.ui.compose.dashboard.DisplayForecast
 import app.aaps.ui.compose.dashboard.aimi.DashboardStatusLines
 import app.aaps.ui.compose.dashboard.glass.DashboardV2ToolAction
 import app.aaps.ui.compose.dashboard.glass.aimiContextNavigationRequest
+import app.aaps.ui.compose.dashboard.glass.aimiEssentialsNavigationRequest
 import app.aaps.ui.compose.dashboard.glass.GlassHomeViewModel
 import app.aaps.ui.compose.dashboard.glass.dispatchGlassToolAction
 import app.aaps.ui.compose.dashboard.glass.icon
@@ -268,6 +271,19 @@ fun EssentialDashboardHome(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+            // The pregnancy mode changes every dose, so it is always said here while it is on. When it is
+            // on but not applied, that is said too, in the error colour. A tap opens the AIMI Essentials page.
+            aimiData.pregnancy?.let { pregnancy ->
+                Spacer(Modifier.height(AapsTheme.spacing.small))
+                Text(
+                    if (pregnancy.applied) stringResource(UiStrings.essential_pregnancy_week, pregnancy.week)
+                    else stringResource(UiStrings.essential_pregnancy_not_applied),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (pregnancy.applied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.clickable(role = Role.Button) { onNavigate(aimiEssentialsNavigationRequest()) },
+                )
+            }
 
             // One maintenance satellite, only when something is due by the user's own status light thresholds
             val maintenance = EssentialMaintenanceRule.mostUrgent(
@@ -454,6 +470,7 @@ fun EssentialDashboardHome(
             onCancelBoost = { essentialViewModel.cancelBoost() },
             onDismiss = { detailOpen = false },
             aimiTools = aimiTools,
+            pregnancy = aimiData.pregnancy,
             onOpenTool = { tool ->
                 detailOpen = false
                 dispatchGlassToolAction(tool, onNavigate, onOpenActions = {}, bgSourcePluginClassName = null)

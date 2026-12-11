@@ -133,7 +133,7 @@ class IosHeartRateSyncTest {
     }
 
     @Test
-    fun `no HealthKit read while the Apple Watch app delivers, and at once after it stops`() = runBlocking {
+    fun `no HealthKit read while the Apple Watch app delivers and at once after it stops`() = runBlocking {
         reading = IosHeartRateReading(now - 1_000L, 66.0)
         watchDelivers = true
         assertNull(sync.runIfDue(now))

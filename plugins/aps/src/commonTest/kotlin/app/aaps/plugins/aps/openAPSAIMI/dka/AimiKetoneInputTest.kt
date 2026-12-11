@@ -21,7 +21,7 @@ class AimiKetoneInputTest {
     private val input = AimiKetoneInput(preferences, AnyText, PlainNumbers, NoOpAapsLogger)
 
     @Test
-    fun `a value in mmol per liter is stored as it is, with its time`() {
+    fun `a value in mmol per liter is stored as it is with its time`() {
         assertTrue(input.store(0.8, mgdl = false, nowMs = 1_000L))
 
         assertEquals(listOf<Pair<DoubleNonPreferenceKey, Double>>(AimiDkaDoubleStateKey.KetoneMmol to 0.8), preferences.doublePuts)
@@ -58,7 +58,7 @@ class AimiKetoneInputTest {
     }
 
     @Test
-    fun `the last value counts for 4 hours, the same as in the DKA guard`() {
+    fun `the last value counts for 4 hours the same as in the DKA guard`() {
         val at = 1_000_000L
         assertEquals(0.8 to at, lastKetone(0.8, at, at + KETONE_VALIDITY_MS))
         assertNull(lastKetone(0.8, at, at + KETONE_VALIDITY_MS + 1))
