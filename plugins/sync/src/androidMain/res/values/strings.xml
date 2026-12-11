@@ -217,6 +217,12 @@
     <string name="garmin_loop_needs_key" comment="%1$s=running mode name, example: OPEN_LOOP.">The Garmin watch asked to change the loop to %1$s. Nothing was changed: this needs a request key in the Garmin settings.</string>
     <string name="garmin_loop_not_on_client" comment="%1$s=running mode name, example: OPEN_LOOP. A client is a phone that follows and controls the main AAPS phone (the master).">The Garmin watch asked to change the loop to %1$s. This phone is a client, so nothing was changed. Change it in AAPS.</string>
     <string name="garmin_loop_not_changed" comment="%1$s=running mode name, example: OPEN_LOOP. %2$s=the reason given by AAPS.">The Garmin watch asked to change the loop to %1$s. It was not changed: %2$s</string>
+    <string name="garmin_temp_target_value" comment="%1$s=target value in the profile unit, example: 140 or 7.8. %2$d=duration in minutes, example: 60.">a temp target of %1$s for %2$d min</string>
+    <string name="garmin_temp_target_cancel">to cancel the temp target</string>
+    <string name="garmin_mode_value" comment="%1$s=AIMI mode keyword, example: sport. %2$d=duration in minutes, example: 60.">the AIMI mode %1$s for %2$d min</string>
+    <string name="garmin_action_not_on_client" comment="%1$s=what the watch asked for, example: a temp target of 140 for 60 min.">The Garmin watch asked for %1$s. Nothing was changed: this is a client, change it on the main phone.</string>
+    <string name="garmin_action_needs_key" comment="%1$s=what the watch asked for, example: a temp target of 140 for 60 min.">The Garmin watch asked for %1$s. Nothing was changed: this needs a request key in the Garmin settings.</string>
+    <string name="garmin_action_out_of_limits" comment="%1$s=what the watch asked for, example: a temp target of 300 for 60 min.">The Garmin watch asked for %1$s. Nothing was changed: the value is outside the limits.</string>
     <string name="garmin_bolus_not_delivered" comment="%1$s=insulin with unit, example: 1.50 U. %2$s=the reason given by AAPS, for example: Loop is suspended.">The Garmin watch asked for a bolus of %1$s. It was not given: %2$s</string>
 
     <!--    Wear-->

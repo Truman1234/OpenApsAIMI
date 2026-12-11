@@ -2,6 +2,7 @@ package app.aaps.plugins.sync.garmin
 
 import androidx.annotation.VisibleForTesting
 import app.aaps.core.data.model.GV
+import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.configuration.Config
@@ -11,6 +12,7 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.notifications.NotificationId
 import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.resources.TextResolver
+import app.aaps.core.interfaces.utils.HardLimits
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.sync.SyncStrings
 import app.aaps.plugins.sync.garmin.keys.GarminIntNonKey
@@ -589,12 +591,48 @@ class GarminRequests(
     /**
      * Stores or cancels a temporary target from the watch: `target` in the profile unit, `duration` in
      * minutes. A target or duration of 0 cancels the current one.
+     *
+     * Like a bolus, it needs a request key in the Garmin settings (any app on the phone can reach the
+     * local server) and is refused on a client. A target outside the temp target hard limits
+     * (`HardLimits.LIMIT_TEMP_MIN_BG`, the same as low = high in the AAPS dialog) or a duration over
+     * [TEMP_TARGET_MAX_MIN] is refused, not clamped: the watch lets the user pick any value now.
+     * Gives "" when it was stored, else `{"ok":false,"error":...}`.
      */
     fun onPostTempTarget(query: GarminQuery): String {
         val target = queryDouble(query, "target", 0.0)
         val duration = queryInt(query, "duration", 0)
+        val cancel = target == 0.0 || duration == 0
+        val asked = if (cancel) rh.gs(SyncStrings.garmin_temp_target_cancel)
+        else rh.gs(SyncStrings.garmin_temp_target_value, targetText(target), duration)
+        if (config.AAPSCLIENT) {
+            refuseWatchAction(rh.gs(SyncStrings.garmin_action_not_on_client, asked))
+            return refusedJson("client")
+        }
+        if (garminAapsKey.isEmpty()) {
+            refuseWatchAction(rh.gs(SyncStrings.garmin_action_needs_key, asked))
+            return refusedJson("key")
+        }
+        if (!cancel) {
+            val mgdl = if (loopHub.glucoseUnit == GlucoseUnit.MGDL) target else target * Constants.MMOLL_TO_MGDL
+            if (!target.isFinite() || mgdl !in HardLimits.LIMIT_TEMP_MIN_BG || duration !in 1..TEMP_TARGET_MAX_MIN) {
+                refuseWatchAction(rh.gs(SyncStrings.garmin_action_out_of_limits, asked))
+                return refusedJson("limits")
+            }
+        }
         loopHub.postTempTarget(target, duration)
         return ""
+    }
+
+    /** The target as the watch sent it: whole mg/dL, or mmol/L with one decimal. */
+    private fun targetText(target: Double): String =
+        if (loopHub.glucoseUnit == GlucoseUnit.MGDL || !target.isFinite()) target.roundToInt().toString()
+        else (round(target * 10.0) / 10.0).toString()
+
+    private fun refusedJson(error: String) = "{\"ok\":false,\"error\":\"$error\"}"
+
+    private fun refuseWatchAction(text: String) {
+        aapsLogger.warn(LTag.GARMIN, text)
+        notificationManager.post(id = NotificationId.GARMIN_BOLUS, text = text)
     }
 
     /**
@@ -611,6 +649,16 @@ class GarminRequests(
             }
 
             is GarminTherapyMode.Accepted -> {
+                // Like a bolus: needs the request key and is refused on a client.
+                val asked = rh.gs(SyncStrings.garmin_mode_value, decision.mode, decision.reportedDurationMin)
+                if (config.AAPSCLIENT) {
+                    refuseWatchAction(rh.gs(SyncStrings.garmin_action_not_on_client, asked))
+                    return refusedJson("client")
+                }
+                if (garminAapsKey.isEmpty()) {
+                    refuseWatchAction(rh.gs(SyncStrings.garmin_action_needs_key, asked))
+                    return refusedJson("key")
+                }
                 if (decision.durationInvalid) {
                     aapsLogger.error(LTag.GARMIN, "invalid duration value '${decision.durationRaw}'")
                 }
@@ -858,6 +906,9 @@ class GarminRequests(
 
         /** A new watch bolus is refused this long after the last one: long enough to stop a retry. */
         const val BOLUS_REPEAT_BLOCK_MS = 60_000L
+
+        /** The longest temp target the watch may set, in minutes. */
+        const val TEMP_TARGET_MAX_MIN = 24 * 60
 
         /** Keys that give the time of the steps, not a count. */
         val STEP_TIME_KEYS = setOf("stepsStart", "stepsEnd", "stepsstart", "stepsend")
