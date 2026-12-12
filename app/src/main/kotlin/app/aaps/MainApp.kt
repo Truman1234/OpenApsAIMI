@@ -364,6 +364,12 @@ class MainApp : Application(), MetroMemberInjector, MetroViewModelFactoryOwner, 
 
         config.updateInitProgress(getString(R.string.optimizing_database))
         try {
+            // Commit the marker synchronously BEFORE any work: a plain put() uses apply() and may not
+            // reach disk before an early native abort (e.g. during the wal_checkpoint VACUUM starts with).
+            // It is set before the diagnostics too, because they read every table and can be the
+            // part that dies. The finally below clears it on every normal way out, also on the
+            // "not enough space" return.
+            sp.edit(commit = true) { putBoolean(BooleanNonKey.VacuumInProgress.key, true) }
             // Log size + per-table counts (total / older-than-retention backlog / tracked changes)
             // before VACUUM, so a crash report tells us whether the DB is the problem. 6*31 mirrors
             // KeepAliveWorker.databaseCleanup's retention so "deletable" reflects the real backlog.
@@ -381,9 +387,6 @@ class MainApp : Application(), MetroMemberInjector, MetroViewModelFactoryOwner, 
                 fabricPrivacy.logCustom("db_vacuum_skip_space", mapOf("db_mb" to dbMb, "free_mb" to freeMb))
                 return
             }
-            // Commit the marker synchronously BEFORE running: a plain put() uses apply() and may not
-            // reach disk before an early native abort (e.g. during the wal_checkpoint VACUUM starts with).
-            sp.edit(commit = true) { putBoolean(BooleanNonKey.VacuumInProgress.key, true) }
             val result = persistenceLayer.vacuumDatabase()
             // Advance the timestamp on every result here, and only here: a thrown failure (e.g. DB busy
             // because a persisted worker is running) is retried on a future launch instead of suppressed
