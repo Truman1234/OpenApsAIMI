@@ -3,6 +3,7 @@ package app.aaps.ui.compose.overview
 import app.aaps.core.data.model.RM
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.configuration.Config
+import app.aaps.core.interfaces.configuration.InitProgress
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.db.ProcessedTbrEbData
 import app.aaps.core.interfaces.iob.GlucoseStatusProvider
@@ -59,6 +60,7 @@ internal class OverviewDataCacheRunningModeTest {
     @BeforeEach
     fun setUp() {
         whenever(dateUtil.now()).thenReturn(NOW)
+        whenever(config.initProgressFlow).thenReturn(MutableStateFlow(InitProgress(done = true)))
         val graphConfigRepository: GraphConfigRepository = mock()
         whenever(graphConfigRepository.graphConfigFlow).thenReturn(MutableStateFlow(GraphConfig()))
         val signals: CalculationSignals = mock()

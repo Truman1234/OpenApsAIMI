@@ -21,6 +21,7 @@ import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.configuration.Config
+import app.aaps.core.interfaces.configuration.appInitializedFlow
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.db.ProcessedTbrEbData
 import app.aaps.core.interfaces.db.compensateForClockSkew
@@ -310,6 +311,19 @@ class OverviewDataCacheImpl(
     private val targetLineRebuildMutex = Mutex()
     private val basalRebuildMutex = Mutex()
 
+    /**
+     * Waits until the app has started and the plugins can be read.
+     *
+     * The graph rebuilders read the active pump. This cache can be built while the app is still
+     * starting, for example while the monthly database VACUUM runs, and `PluginStore.plugins` is not
+     * set yet then. A rebuild at that time throws `UninitializedPropertyAccessException`, and the
+     * app closes. Waiting here also covers a settings import, which rebuilds the plugin state on a
+     * running app.
+     */
+    private suspend fun awaitPlugins() {
+        config.appInitializedFlow.first { it }
+    }
+
     init {
         // Scope-agnostic: always bridge calculation progress into the flow.
         scope.launch {
@@ -320,6 +334,7 @@ class OverviewDataCacheImpl(
         // the only trigger (navigation); for live it complements the DB-change listeners
         // below. The rebuilders themselves read from the DB using the current range.
         scope.launch {
+            awaitPlugins()
             timeRangeFlow
                 .filterNotNull()
                 .debounce(300)
@@ -340,6 +355,7 @@ class OverviewDataCacheImpl(
         // was emits nothing here, and the basal would keep the previous horizon while the axis has
         // already taken the new one.
         scope.launch {
+            awaitPlugins()
             predictionsFlow
                 .debounce(300)
                 .collect {
@@ -354,6 +370,7 @@ class OverviewDataCacheImpl(
         // changes matter, so the value the repository already holds is dropped - the first rebuild
         // has taken it into account anyway.
         scope.launch {
+            awaitPlugins()
             graphConfigRepository.graphConfigFlow
                 .map { SeriesType.PREDICTIONS in it.bgOverlays }
                 .distinctUntilChanged()
