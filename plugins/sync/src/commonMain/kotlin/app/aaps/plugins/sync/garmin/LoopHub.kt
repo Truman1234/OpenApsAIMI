@@ -19,6 +19,8 @@ data class SmbHistoryStep(val t: Long, val u: Double)
  * @param tempTargetMgdl the middle of the active temporary target.
  * @param tempTargetMinutes minutes left of the active temporary target.
  * @param eventualMgdl eventual glucose of a fresh loop run; null with the virtual pump.
+ * @param reservoirUnits insulin left in the reservoir in insulin units (concentration applied), as AAPS shows it.
+ * @param pumpBatteryPercent battery of the pump in percent, when the pump tells it.
  * @param tirToday readings of today (from midnight) below, in and above 70..180 mg/dL, in percent.
  * @param meanTodayMgdl mean glucose of today.
  * @param tddToday insulin of today in U; tddAverage the average of the last 7 days.
@@ -62,6 +64,8 @@ data class GarminAimiExtras(
     val hrvAtMs: Long? = null,
     val hrvBaselineMs: Double? = null,
     val modeEndsAtMs: Long? = null,
+    val reservoirUnits: Double? = null,
+    val pumpBatteryPercent: Int? = null,
 )
 
 /** Abstraction from all the functionality we need from the AAPS app. */
@@ -162,6 +166,13 @@ interface LoopHub {
      * is suspended), so the caller can tell the user.
      */
     fun postBolus(bolus: Double, onNotDelivered: (String) -> Unit): Double
+
+    /**
+     * The amount a bolus of [bolus] U would give after the bolus constraints (max bolus), without
+     * giving anything. 0.0 when no bolus is allowed now. The watch shows it before the second
+     * confirmation.
+     */
+    fun checkBolus(bolus: Double): Double
 
     /** Stores or cancels a temporary target. A target or duration of zero cancels the current one. */
     fun postTempTarget(target: Double, duration: Int)

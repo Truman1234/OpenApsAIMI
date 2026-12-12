@@ -1795,6 +1795,9 @@ class DataHandlerMobile(
                 pump.reservoirLevel.value?.iU(c)?.let { if (pump.pumpDescription.isPatchPump && it > maxReading) maxReading else it }
             }
         val reservoir = reservoirKnown ?: 0.0
+        // The pump battery in percent; on a client the master's from its device status.
+        val pumpBattery = (if (config.AAPSCLIENT) processedDeviceStatusData.pumpData?.takeIf { it.isPercent }?.percent
+        else pump.batteryLevel.value)?.takeIf { it in 0..100 }
         val reservoirString = if (reservoir > 0) decimalFormatter.to0Decimal(reservoir, rh.gs(CoreUiStrings.insulin_unit_shortname)) else ""
         val resUrgent = preferences.get(IntKey.OverviewResCritical)
         val resWarn = preferences.get(IntKey.OverviewResWarning)
@@ -1857,7 +1860,8 @@ class DataHandlerMobile(
                 reservoirAge = deviceAge(TE.Type.INSULIN_CHANGE, IntKey.OverviewIageWarning, IntKey.OverviewIageCritical),
                 batteryAge = deviceAge(TE.Type.PUMP_BATTERY_CHANGE, IntKey.OverviewBageWarning, IntKey.OverviewBageCritical),
                 tempBasalRate = tempBasalRate,
-                profileBasalRate = profileBasalRate
+                profileBasalRate = profileBasalRate,
+                pumpBattery = pumpBattery
             )
         )
     }

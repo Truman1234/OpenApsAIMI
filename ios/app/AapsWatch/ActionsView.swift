@@ -19,12 +19,13 @@ struct ActionsPage: View {
 
     var body: some View {
         List {
+            // The order the user asked for: bolus, temp target, AIMI modes, carbs, then the rest.
             Button { open = .bolus } label: { Label("Bolus", systemImage: "drop.fill") }
+            Button { open = .tempTarget } label: { Label("Temp target", systemImage: "target") }
+            Button { open = .aimiMode } label: { Label("AIMI modes", systemImage: "sparkles") }
             Button { open = .carbs } label: { Label("Carbs", systemImage: "carrot") }
             Button { open = .wizard } label: { Label("Wizard", systemImage: "fork.knife") }
             Button { open = .ketones } label: { Label("Ketones", systemImage: "drop.triangle") }
-            Button { open = .aimiMode } label: { Label("AIMI modes", systemImage: "sparkles") }
-            Button { open = .tempTarget } label: { Label("Temp target", systemImage: "target") }
             Button { open = .runningMode } label: { Label("Running mode", systemImage: "arrow.triangle.2.circlepath") }
             if !controlOn {
                 Text("Wear control is off on the iPhone. The phone will refuse these actions.")

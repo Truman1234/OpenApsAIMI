@@ -288,7 +288,7 @@ private struct DevicesPage: View {
                     DeviceTile(title: "Reservoir", icon: "cross.vial", age: status?.reservoirAge,
                                extra: status?.reservoirString, now: context.date)
                     DeviceTile(title: "Battery", icon: "battery.75", age: status?.batteryAge,
-                               extra: status?.battery, now: context.date)
+                               extra: status?.pumpBattery.map { "\($0) %" }, now: context.date)
                 }
             }
         }
@@ -300,9 +300,13 @@ private struct DeviceTile: View {
     let title: LocalizedStringKey
     let icon: String
     let age: DeviceAge?
-    /// A second value under the age, like the reservoir level. Empty or nil shows nothing.
+    /// A second value, like the insulin left in the reservoir or the pump battery. A tap shows it in place
+    /// of the age for 5 seconds, as AAPS does. Empty or nil: the tap does nothing.
     let extra: String?
     let now: Date
+
+    @State private var showExtra = false
+    @State private var hideTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 2) {
@@ -311,16 +315,34 @@ private struct DeviceTile: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text(age?.text(now: now) ?? "–")
-                .font(.title3.bold())
-                .foregroundStyle(color)
-            if let extra, !extra.isEmpty {
-                Text(extra).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            if showExtra, let extra, !extra.isEmpty {
+                Text(extra)
+                    .font(.title3.bold())
+                    .foregroundStyle(.cyan)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            } else {
+                Text(age?.text(now: now) ?? "–")
+                    .font(.title3.bold())
+                    .foregroundStyle(color)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(4)
         .background(.gray.opacity(0.2), in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .onTapGesture { showForAWhile() }
+        .onDisappear { hideTask?.cancel() }
+    }
+
+    private func showForAWhile() {
+        guard let extra, !extra.isEmpty else { return }
+        showExtra = true
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { showExtra = false }
+        }
     }
 
     private var color: Color {
