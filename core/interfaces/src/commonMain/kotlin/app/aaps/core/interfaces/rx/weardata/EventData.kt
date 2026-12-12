@@ -510,7 +510,10 @@ sealed class EventData : Event() {
         // basal rate now in U/h, so the watch can show both and the percent. tempBasalRate is null when no temp
         // basal runs; both are null without a profile, or from an older sender.
         val tempBasalRate: Double? = null,
-        val profileBasalRate: Double? = null
+        val profileBasalRate: Double? = null,
+        // The battery of the pump in percent, when the pump tells it ([battery] is the phone's). Null when
+        // unknown, or from an older sender.
+        val pumpBattery: Int? = null
     ) : EventData(), EventDataSet
 
     /**

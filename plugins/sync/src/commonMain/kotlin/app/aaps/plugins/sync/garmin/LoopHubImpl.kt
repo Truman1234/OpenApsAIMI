@@ -298,6 +298,22 @@ class LoopHubImpl(
                 batteryChangeMs = persistenceLayer.getLastTherapyRecordUpToNow(TE.Type.PUMP_BATTERY_CHANGE)?.timestamp
             )
         }
+        part("pump") {
+            // The same reservoir as the Wear and Apple watch (DataHandlerMobile): in insulin units with the
+            // concentration of the running profile; on a client the master's value from its device status.
+            val pump = activePlugin.activePump
+            val maxReading = pump.pumpDescription.maxReservoirReading.toDouble()
+            val reservoir = if (config.AAPSCLIENT) processedDeviceStatusData.pumpData?.reservoir
+            else profileFunction.getProfile()?.iCfg?.concentration?.let { c ->
+                pump.reservoirLevel.value?.iU(c)?.let { if (pump.pumpDescription.isPatchPump && it > maxReading) maxReading else it }
+            }
+            val battery = if (config.AAPSCLIENT) processedDeviceStatusData.pumpData?.takeIf { it.isPercent }?.percent
+            else pump.batteryLevel.value
+            extras = extras.copy(
+                reservoirUnits = reservoir?.takeIf { it.isFinite() && it >= 0.0 },
+                pumpBatteryPercent = battery?.takeIf { it in 0..100 }
+            )
+        }
         part("dka") {
             dkaStatus.current(now)?.let { extras = extras.copy(dkaRisk = it.risk, dkaReason = it.reason) }
             ketoneInput.lastValue(now)?.let { extras = extras.copy(ketoneText = it.text, ketoneAtMs = it.timestampMs) }
