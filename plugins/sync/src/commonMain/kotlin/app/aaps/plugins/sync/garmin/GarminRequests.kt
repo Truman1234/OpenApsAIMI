@@ -896,6 +896,9 @@ class GarminRequests(
         e.reservoirUnits?.let { put("reservoir", round(it * 10.0) / 10.0) }
         e.pumpBatteryPercent?.let { put("pumpBattery", it) }
         e.modeEndsAtMs?.let { put("modeEnd", it) }
+        // Tells the watch that /bolus needs step=check first. An older phone app gives the
+        // bolus at the first request, so the watch must not offer bolus without this.
+        put("bolusSteps", 2)
     }
 
     /** % of the readings inside [low, high] (mg/dL), for the outer ring of the Pilot watch face. */

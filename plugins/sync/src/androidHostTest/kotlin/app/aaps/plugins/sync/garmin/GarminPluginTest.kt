@@ -1229,6 +1229,7 @@ class GarminPluginTest : TestBaseWithProfile() {
         assertTrue(json.contains("\"modeEnd\":7000"), json)
         assertTrue(json.contains("\"reservoir\":123.5"), json)
         assertTrue(json.contains("\"pumpBattery\":64"), json)
+        assertTrue(json.contains("\"bolusSteps\":2"), json)
         verify(loopHub, times(1)).aimiExtras()
         verify(loopHub, times(2)).getGlucoseValues(any(), eq(false))
         verify(loopHub, atLeastOnce()).glucoseUnit
