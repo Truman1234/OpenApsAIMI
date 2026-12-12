@@ -893,6 +893,8 @@ class GarminRequests(
         e.hrvMetric?.let { put("hrvMetric", it) }
         e.hrvAtMs?.let { put("hrvAt", it) }
         e.hrvBaselineMs?.let { put("hrvBase", it.roundToInt()) }
+        e.reservoirUnits?.let { put("reservoir", round(it * 10.0) / 10.0) }
+        e.pumpBatteryPercent?.let { put("pumpBattery", it) }
         e.modeEndsAtMs?.let { put("modeEnd", it) }
     }
 
