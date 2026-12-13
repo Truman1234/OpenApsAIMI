@@ -341,6 +341,9 @@ danars_v3_randompairing_key_%s|DanaStringComposedKey|true
 danars_v3_randomsync_key_%s|DanaStringComposedKey|true
 dashboard_home_skin|StringKey|true
 device_type|MedtrumIntNonKey|true
+dexcom_g6_listen_only|DexcomG6BooleanKey|false
+dexcom_g6_sensor_change_logged_at|DexcomG6LongKey|false
+dexcom_g6_transmitter_id|DexcomG6StringKey|false
 dexcom_lognssensorchange|BooleanKey|true
 dexcom_oneplus_ios_presoak|DexcomOnePlusBooleanKey|false
 dexcom_oneplus_own_sensor_change_at|DexcomOnePlusLongKey|false
@@ -517,6 +520,7 @@ key_aimi_peak_governor_enabled|BooleanKey|true
 key_aimi_pkpd_curve_learning_gate|BooleanKey|true
 key_aimi_pkpd_enabled|BooleanKey|true
 key_aimi_pkpd_endo_reversion|BooleanKey|true
+key_aimi_pkpd_fcl_meal_momentum|BooleanKey|true
 key_aimi_pkpd_hyper_reversion|BooleanKey|true
 key_aimi_pkpd_pragmatic_relief_enabled|BooleanKey|true
 key_aimi_pkpd_setup_wizard_completed|BooleanNonKey|true

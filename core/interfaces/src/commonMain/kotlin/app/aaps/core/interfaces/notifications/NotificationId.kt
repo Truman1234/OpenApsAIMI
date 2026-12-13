@@ -389,7 +389,16 @@ enum class NotificationId(
     LIBRE3_IOS_ALERT(IMPORTANT, CGM),
 
     /** The Libre 3 pre-soak sensor on iPhone: pairing and warm-up. Its own card, so it never replaces the production one. Appended last on purpose. */
-    LIBRE3_IOS_PRESOAK_WARMUP(NORMAL, CGM);
+    LIBRE3_IOS_PRESOAK_WARMUP(NORMAL, CGM),
+
+    /**
+     * Dexcom G6 warm-up. Android and iPhone both post it. Appended last on purpose, because the
+     * system notification id is the ordinal.
+     */
+    DEXCOM_G6_WARMUP(NORMAL, CGM),
+
+    /** A Dexcom G6 problem the person must see: the session failed. Appended last on purpose. */
+    DEXCOM_G6_ALERT(IMPORTANT, CGM);
 
     companion object {
 
