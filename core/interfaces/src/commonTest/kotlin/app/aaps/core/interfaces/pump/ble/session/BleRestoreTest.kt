@@ -28,6 +28,7 @@ class BleRestoreTest {
         assertEquals("app.aaps.ble.pump.transport", BleRestoreIdentifier.PUMP_TRANSPORT)
         assertEquals("app.aaps.ble.pump.medtrum", BleRestoreIdentifier.MEDTRUM)
         assertEquals("app.aaps.ble.cgm.dexcom.oneplus", BleRestoreIdentifier.DEXCOM_ONE_PLUS)
+        assertEquals("app.aaps.ble.cgm.dexcom.g6", BleRestoreIdentifier.DEXCOM_G6)
         assertEquals("app.aaps.ble.pump.omnipod.dash", BleRestoreIdentifier.OMNIPOD_DASH)
         assertEquals("app.aaps.ble.cgm.libre3", BleRestoreIdentifier.LIBRE3)
         assertEquals("app.aaps.ble.pump.omnipod.o5", BleRestoreIdentifier.OMNIPOD_5)
@@ -40,6 +41,7 @@ class BleRestoreTest {
             BleRestoreIdentifier.PUMP_TRANSPORT,
             BleRestoreIdentifier.MEDTRUM,
             BleRestoreIdentifier.DEXCOM_ONE_PLUS,
+            BleRestoreIdentifier.DEXCOM_G6,
             BleRestoreIdentifier.OMNIPOD_DASH,
             BleRestoreIdentifier.LIBRE3,
             BleRestoreIdentifier.OMNIPOD_5
