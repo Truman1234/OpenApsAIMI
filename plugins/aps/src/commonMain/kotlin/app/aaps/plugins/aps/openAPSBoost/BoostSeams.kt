@@ -20,7 +20,7 @@ import kotlin.math.floor
  * ISF, and the loop delivers nothing. Every activation is logged (LTag.APS) and lands
  * in consoleError, so the true false-positive rate is auditable across the cohort before tightening.
  */
-private const val DYNISF_MIN_TDD_FRACTION = 0.35
+internal const val DYNISF_MIN_TDD_FRACTION = 0.35
 
 /**
  * True when [tdd] is too low to be believed given what [profileSens] implies, so dynamic ISF must NOT
@@ -474,13 +474,13 @@ internal fun classifyBoostActivity(i: BoostActivityInputs): BoostActivityClassif
                 state = "VIGOROUS_AEROBIC"
                 if (profile == 100) profile = (i.activityPct - 10.0).coerceAtLeast(50.0).toInt()
                 raiseTarget(ACTIVITY_BG_TARGET)
-                debug.append("\nVigorous aerobic (HR ${boostFmt0(hr.averageHrBpm)} bpm, ${hr.hrZone.label}) → profile ${profile}%, target $targetBg")
+                debug.append("\nVigorous aerobic (HR ${hr.averageHrBpm?.let { boostFmt0(it) } ?: "null"} bpm, ${hr.hrZone.label}) → profile ${profile}%, target $targetBg")
             }
             HrActivityCalculator.ExerciseState.RESISTANCE -> {
                 // Resistance exercise: raise target BG but do NOT reduce profile (acute BG rise, delayed hypo risk)
                 state = "RESISTANCE"
                 raiseTarget(RAISED_BG_TARGET)
-                debug.append("\nResistance exercise (HR ${boostFmt0(hr.averageHrBpm)} bpm, ${hr.hrZone.label}) → profile unchanged at ${profile}%, target $targetBg")
+                debug.append("\nResistance exercise (HR ${hr.averageHrBpm?.let { boostFmt0(it) } ?: "null"} bpm, ${hr.hrZone.label}) → profile unchanged at ${profile}%, target $targetBg")
             }
             null, HrActivityCalculator.ExerciseState.MODERATE_AEROBIC,
             HrActivityCalculator.ExerciseState.LIGHT_AEROBIC -> {
@@ -509,7 +509,7 @@ internal fun classifyBoostActivity(i: BoostActivityInputs): BoostActivityClassif
         ) {
             state = "STRESS"
             raiseTarget(RAISED_BG_TARGET)
-            debug.append("\nStress/illness (HR ${boostFmt0(hr.averageHrBpm)} bpm, ${hr.hrZone.label}, no movement) → target $targetBg, profile unchanged")
+            debug.append("\nStress/illness (HR ${hr.averageHrBpm?.let { boostFmt0(it) } ?: "null"} bpm, ${hr.hrZone.label}, no movement) → target $targetBg, profile unchanged")
         } else if (i.hrIntegrationEnabled && HrActivityCalculator.inactivityRaiseBlockedByHr(hr)) {
             // Zone 2 (easy cycling, rowing) is not sedentary, and with HR integration on, no usable HR
             // is not evidence of rest either. Withhold the raise; leave target and profile as they are.
