@@ -1981,6 +1981,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     iobArray = iobArray,
                     mealData = mealData,
                     profile = profile,
+                    insulinPeakMin = profile.iCfg.peak,
                     currentBasal = ch.fromPump(pump.baseBasalRate),
                     maxIob = oapsProfile.max_iob,
                     maxBasal = oapsProfile.max_basal,

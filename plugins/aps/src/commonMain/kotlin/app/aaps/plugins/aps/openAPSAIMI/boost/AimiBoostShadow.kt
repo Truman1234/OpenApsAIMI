@@ -68,6 +68,7 @@ class AimiBoostShadow(
         iobArray: Array<IobTotal>,
         mealData: MealData,
         profile: Profile,
+        insulinPeakMin: Int,
         currentBasal: Double,
         maxIob: Double,
         maxBasal: Double,
@@ -82,7 +83,7 @@ class AimiBoostShadow(
         if (!preferences.get(BooleanKey.OApsAIMIBoostShadow)) return
         try {
             val input = buildInput(
-                nowMs, glucoseStatus, currentTemp, iobArray, mealData, profile, currentBasal, maxIob, maxBasal,
+                nowMs, glucoseStatus, currentTemp, iobArray, mealData, profile, insulinPeakMin, currentBasal, maxIob, maxBasal,
                 bolusIncrement, skipNeutralTemps, microBolusAllowed, flatBGsDetected, enableUam, smbSwitches, outUnits
             )
             val result = engine.run(input)
@@ -111,6 +112,7 @@ class AimiBoostShadow(
         iobArray: Array<IobTotal>,
         mealData: MealData,
         profile: Profile,
+        insulinPeakMin: Int,
         currentBasal: Double,
         maxIob: Double,
         maxBasal: Double,
@@ -175,7 +177,7 @@ class AimiBoostShadow(
             tempTargetMaxBg = tempTarget?.highTarget,
             tempTargetBg = tempTarget?.target(),
             carbRatio = profile.getIc(),
-            insulinPeakMin = profile.iCfg.peak,
+            insulinPeakMin = insulinPeakMin,
             currentBasal = currentBasal,
             maxDailyBasal = profile.getMaxDailyBasal(),
             maxBasal = maxBasal,
