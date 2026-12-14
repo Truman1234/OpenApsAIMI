@@ -669,6 +669,7 @@ local_profile_data|StringNonKey|true
 local_profile_last_change|LongNonKey|true
 location|StringKey|true
 log_%s|BooleanComposedKey|true
+loop_min_minutes_between_bg_runs|IntKey|true
 loop_openmode_min_change|IntKey|true
 low_mark|UnitDoubleKey|true
 low_temptarget_lowers_sensitivity|BooleanKey|true

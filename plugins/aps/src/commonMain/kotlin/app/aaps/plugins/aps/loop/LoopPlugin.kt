@@ -1154,6 +1154,7 @@ class LoopPlugin(
         title = CoreUiStrings.loop,
         items = listOf(
             IntKey.LoopOpenModeMinChange,
+            IntKey.LoopMinMinutesBetweenBgRuns,
             BooleanKey.ApsPublishDisplayedIob,
         ),
         icon = pluginDescription.icon

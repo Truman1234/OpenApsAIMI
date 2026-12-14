@@ -19,7 +19,10 @@ import platform.Foundation.create
 import platform.Foundation.dataUsingEncoding
 import platform.Foundation.fileHandleForWritingAtPath
 import platform.Foundation.seekToEndOfFile
+import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeData
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.Platform
 
 /**
  * Logging on iOS: the console for looking at now, a file for looking at later.
@@ -47,8 +50,19 @@ import platform.Foundation.writeData
  * Every line is written under one lock. The logger is called from any thread, and without the lock
  * two writers could interleave inside a line, or one could rotate the file while another was
  * appending to it.
+ *
+ * ## Battery
+ *
+ * The app writes many lines a minute (a 1 minute sensor starts the whole chain every minute), so the
+ * cost of one line matters. The live file stays open: before, every line asked for the file size,
+ * opened the file, wrote and closed it again. The size is now counted in memory. Every
+ * [RECHECK_INTERVAL_MS] the logger checks that the file is still there, and opens a new one if it was
+ * removed from outside.
+ *
+ * In a release build of the Kotlin code only WARN and ERROR lines go to `NSLog`. All lines still go
+ * to the file. A debug build sends every line to `NSLog`, as before, for the Xcode console.
  */
-@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, ExperimentalNativeApi::class)
 class AAPSLoggerIos(
     private val fileName: String = IosLogFiles.LOG_NAME,
     private val maxBytes: Long = 5L * 1024 * 1024,
@@ -62,6 +76,15 @@ class AAPSLoggerIos(
 
     private val timestamps = NSISO8601DateFormatter()
     private val lock = NSLock()
+
+    // --- guarded by [lock] ---
+    private var handle: NSFileHandle? = null
+    private var handlePath: String? = null
+    private var fileBytes: Long = 0
+    private var lastCheckMs: Long = 0
+
+    /** Every line to the console in a debug build; in a release build only warnings and errors. */
+    private val consoleAll: Boolean = Platform.isDebugBinary
 
     // ---------------------------------------------------------------------------------------------
     // AAPSLogger
@@ -134,7 +157,7 @@ class AAPSLoggerIos(
         val line = "${timestamps.stringFromDate(NSDate())} $level ${tag?.tag ?: "CORE"}: $message"
         // NSLog is a C varargs function, so `%@` needs a real Obj-C object. Passing the Kotlin
         // String straight through segfaults - it is not boxed into an NSString on the way.
-        NSLog("%@", NSString.create(string = line))
+        if (consoleAll || level == "WARN" || level == "ERROR") NSLog("%@", NSString.create(string = line))
         lock.lock()
         try {
             appendToFile(line)
@@ -166,9 +189,31 @@ class AAPSLoggerIos(
         return out.toString()
     }
 
+    /** Called with the lock held. */
     private fun appendToFile(line: String) {
         val path = logPath() ?: return
         val manager = NSFileManager.defaultManager
+        val data = (line + "\n").let { NSString.create(string = it) }.dataUsingEncoding(NSUTF8StringEncoding) ?: return
+        val nowMs = (NSDate().timeIntervalSince1970 * 1000).toLong()
+        // A new path (a test with its own directory), or time to check the file is still there.
+        if (handle != null && (handlePath != path || nowMs - lastCheckMs >= RECHECK_INTERVAL_MS || nowMs < lastCheckMs)) {
+            lastCheckMs = nowMs
+            if (handlePath != path || !manager.fileExistsAtPath(path)) closeHandle()
+        }
+        if (handle != null && fileBytes >= maxBytes) {
+            closeHandle()
+            rotateIfNeeded(manager, path)
+        }
+        val current = handle ?: openHandle(manager, path, nowMs) ?: return
+        current.writeData(data)
+        fileBytes += data.length.toLong()
+    }
+
+    /**
+     * Opens the live file for appending. Rotates first when it is already full, so a full file left
+     * by an earlier run is rotated just as before. Called with the lock held.
+     */
+    private fun openHandle(manager: NSFileManager, path: String, nowMs: Long): NSFileHandle? {
         rotateIfNeeded(manager, path)
         if (!manager.fileExistsAtPath(path)) {
             // The folder is not guaranteed to be there. A real phone always has Documents, but a
@@ -179,12 +224,20 @@ class AAPSLoggerIos(
             manager.createDirectoryAtPath(path.substringBeforeLast('/'), withIntermediateDirectories = true, attributes = null, error = null)
             manager.createFileAtPath(path, null, null)
         }
+        val opened = NSFileHandle.fileHandleForWritingAtPath(path) ?: return null
+        fileBytes = opened.seekToEndOfFile().toLong()
+        handle = opened
+        handlePath = path
+        lastCheckMs = nowMs
+        return opened
+    }
 
-        val data = (line + "\n").let { NSString.create(string = it) }.dataUsingEncoding(NSUTF8StringEncoding) ?: return
-        val handle = NSFileHandle.fileHandleForWritingAtPath(path) ?: return
-        handle.seekToEndOfFile()
-        handle.writeData(data)
-        handle.closeFile()
+    /** Called with the lock held. */
+    private fun closeHandle() {
+        handle?.closeFile()
+        handle = null
+        handlePath = null
+        fileBytes = 0
     }
 
     /**
@@ -213,4 +266,10 @@ class AAPSLoggerIos(
 
     /** Where the live log file is. */
     fun logFileUrl(): NSURL? = logPath()?.let { NSURL.fileURLWithPath(it) }
+
+    private companion object {
+
+        /** How often the logger checks that the open log file still exists. */
+        const val RECHECK_INTERVAL_MS = 60_000L
+    }
 }
