@@ -323,6 +323,8 @@
 
     <!-- IntKey: Loop preferences -->
     <string name="pref_title_open_mode_min_change">Open mode minimum change</string>
+    <string name="pref_title_loop_min_minutes_between_bg_runs">Minimum time between loop runs for new BG</string>
+    <string name="pref_summary_loop_min_minutes_between_bg_runs">With a sensor that sends a value every minute, a new value starts the loop only when this many minutes have passed since the last loop run for a new value. This saves battery. 0 = run the loop for every new value. 5 = like a sensor that sends every 5 minutes.</string>
     <string name="loop_open_mode_min_change_summary" formatted="false">Open Loop will popup new change request only if change is bigger than this value in %. Default value is 20%</string>
 
     <!-- IntKey: APS preferences -->

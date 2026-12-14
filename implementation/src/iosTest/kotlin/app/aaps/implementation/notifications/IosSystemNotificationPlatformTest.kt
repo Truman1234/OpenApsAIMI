@@ -431,7 +431,7 @@ class IosSystemNotificationPlatformTest {
      * at start up the texts may not be loaded yet, and iOS keeps the text of a registered button.
      */
     @Test
-    fun `the alarm button text is read at the first alarm, once`() {
+    fun `the alarm button text is read once at the first alarm`() {
         var labelReads = 0
         val lazyPlatform = IosSystemNotificationPlatform(
             SilentLogger,
