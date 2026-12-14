@@ -28,6 +28,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 /**
  * Merged tail-of-chain worker covering: APS loop invocation, widget update,
@@ -120,8 +121,10 @@ class PostCalculationRunner(
         val previousTrigger = loop.lastBgTriggeredRun
         val decisionBefore = loop.lastRun?.lastAPSRun
         loop.lastBgTriggeredRun = glucoseValue.timestamp
+        val start = TimeSource.Monotonic.markNow()
         try {
             loop.invoke("Calculation for $glucoseValue", true)
+            aapsLogger.info(LTag.CORE, "[TIMING] loop run for new BG: ${start.elapsedNow().inWholeMilliseconds} ms")
         } catch (e: CancellationException) {
             if (loop.lastRun?.lastAPSRun == decisionBefore) loop.lastBgTriggeredRun = previousTrigger
             throw e

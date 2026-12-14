@@ -20,6 +20,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Runs the calculation phases as coroutines, one run per job name.
@@ -204,7 +205,11 @@ class CoroutineCalculationExecutor(
      */
     private suspend fun runPhase(phase: String, job: String, body: suspend () -> WorkOutcome): WorkOutcome =
         try {
-            body()
+            val start = TimeSource.Monotonic.markNow()
+            body().also { outcome ->
+                // Battery diagnosis: how long each phase of the chain takes. One line per phase.
+                aapsLogger.info(LTag.CORE, "[TIMING] calculation $job $phase: ${start.elapsedNow().inWholeMilliseconds} ms ($outcome)")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
