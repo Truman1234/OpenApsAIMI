@@ -23,3 +23,6 @@ internal fun boostFmt1(x: Double): String = if (x.isNaN()) "NA" else NumberForma
 
 /** Text with two decimals, for log lines only. NaN gives "NA". */
 internal fun boostFmt2(x: Double): String = if (x.isNaN()) "NA" else NumberFormat.DECIMAL_2.format(x)
+
+/** Text with no decimals, for log lines only. NaN gives "NA". */
+internal fun boostFmt0(x: Double): String = if (x.isNaN()) "NA" else NumberFormat.INTEGER.format(x)
