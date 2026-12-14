@@ -4,6 +4,7 @@ import app.aaps.core.data.time.SystemTimeZone
 import app.aaps.core.interfaces.utils.MidnightTime
 import app.aaps.plugins.aps.openAPSAIMI.llm.claude.ClaudeModelResolver
 import app.aaps.plugins.aps.openAPSAIMI.llm.gemini.GeminiModelResolver
+import app.aaps.plugins.aps.openAPSAIMI.boost.AimiBoostShadow
 import app.aaps.plugins.aps.openAPSAIMI.extensions.aimiTickGlucoseStatus
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiKeyValueCache
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
@@ -1247,6 +1248,10 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
         DkaProtection(preferences, rh, notificationManager, aapsLogger, profileUtil, dkaStatus, persistenceLayer, tddCalculator, dateUtil)
     }
 
+    private val boostShadow by lazy {
+        AimiBoostShadow(preferences, persistenceLayer, tddCalculator, profileUtil, aapsLogger)
+    }
+
     override suspend fun invoke(initiator: String, tempBasalFallback: Boolean): Unit = withContext(Dispatchers.Default) {
         aapsLogger.debug(LTag.APS, "invoke from $initiator tempBasalFallback: $tempBasalFallback")
         lastAPSResult = null
@@ -1966,6 +1971,33 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
 
                 // After the last change to the SMB of this tick: report the SMB really decided (rule A10).
                 mlTick.finish(it) { message -> aapsLogger.error(LTag.APS, message) }
+                // Boost shadow mode (off by default): Boost runs on the same data and only adds one
+                // line to the reason text. It never changes the SMB, the temp basal or any other field.
+                boostShadow.runIfEnabled(
+                    rt = it,
+                    nowMs = now,
+                    glucoseStatus = glucoseStatus,
+                    currentTemp = currentTemp,
+                    iobArray = iobArray,
+                    mealData = mealData,
+                    profile = profile,
+                    currentBasal = ch.fromPump(pump.baseBasalRate),
+                    maxIob = oapsProfile.max_iob,
+                    maxBasal = oapsProfile.max_basal,
+                    bolusIncrement = oapsProfile.bolus_increment,
+                    skipNeutralTemps = oapsProfile.skip_neutral_temps,
+                    microBolusAllowed = microBolusAllowed,
+                    flatBGsDetected = flatBGsDetected,
+                    enableUam = oapsProfile.enableUAM,
+                    smbSwitches = AimiBoostShadow.SmbSwitches(
+                        withCob = oapsProfile.enableSMB_with_COB,
+                        withTempTarget = oapsProfile.enableSMB_with_temptarget,
+                        withHighTempTarget = oapsProfile.allowSMB_with_high_temptarget,
+                        always = oapsProfile.enableSMB_always,
+                        afterCarbs = oapsProfile.enableSMB_after_carbs,
+                    ),
+                    outUnits = oapsProfile.out_units,
+                )
                 val determineBasalResult = apsResultProvider().with(it)
                 
                 if (it.predBGs != null) {
