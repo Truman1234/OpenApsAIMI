@@ -975,3 +975,11 @@ internal fun velocityBudgetFloorTarget(
     if (hardGateFired) return 0.0
     return minOf(VELOCITY_BUDGET_TIER_U, committedCapU)
 }
+
+/**
+ * Whether the aggressive early confirm may run: the switch is on and the composed floor's 14-day TBR
+ * test passes (TBR<63 under 2.0% and TBR<70 under 3.5%; a null percentage, meaning too little CGM
+ * history, blocks it). From Boost's `OpenAPSBoostV5Plugin`.
+ */
+internal fun aggressiveEarlyConfirmAllowed(switchOn: Boolean, tbrBelow63Pct: Double?, tbrBelow70Pct: Double?): Boolean =
+    switchOn && composedFloorAllowedByTbr(tbrBelow63Pct, tbrBelow70Pct)

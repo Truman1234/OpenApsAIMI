@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSBoostV5
 
+import app.aaps.plugins.aps.openAPSBoost.BoostSeams
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
 
@@ -147,7 +148,7 @@ class ConfirmTrancheControllerTest {
     }
 
     @Test fun `ceiling - the tighter of maxIOB headroom and the confirm cap, never negative`() {
-        val ceil = app.aaps.plugins.aps.openAPSBoost.OpenAPSBoostPlugin.Companion::trancheReleaseCeiling
+        val ceil = BoostSeams::trancheReleaseCeiling
         // headroom 3.0 - 1.8 - 0.5 = 0.7 against cap 2.0 - 0.5 = 1.5
         assertThat(ceil(0.5, 3.0, 1.8, 2.0)).isWithin(1e-9).of(0.7)
         // headroom 6.0 - 0.0 - 0.5 = 5.5 against cap 1.0 - 0.5 = 0.5

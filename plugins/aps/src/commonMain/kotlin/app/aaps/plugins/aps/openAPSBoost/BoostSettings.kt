@@ -30,7 +30,9 @@ internal data class BoostSettings(
     val allowWithHighTt: Boolean = false,
     val cumulativeSmbCap60MinU: Double = 10.0,
     val postRescueTightRampTrial: Boolean = false,
-    // Night and sleep
+    // Night and sleep. The night window is a clock fact: Boost's tiers stay off inside it.
+    val nightStartMin: Int = 22 * 60,
+    val nightEndMin: Int = 7 * 60,
     val nightModeEnabled: Boolean = false,
     val nightModeDisableWithCob: Boolean = false,
     val nightModeDisableWithLowTt: Boolean = false,
