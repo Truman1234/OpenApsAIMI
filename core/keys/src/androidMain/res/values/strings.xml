@@ -679,6 +679,8 @@
     <string name="pref_summary_aimi_sos_phone2">Optional second contact. Identical numbers are deduplicated so only one SMS is sent.</string>
     <!-- Titles for freeze AIMI keys that had no titleResId -->
     <string name="pref_title_oaps_aimi_m_ltraining">AIMI ML training</string>
+    <string name="pref_title_aimi_boost_shadow">Boost shadow mode</string>
+    <string name="pref_summary_aimi_boost_shadow">Boost also calculates each loop, with its own ISF. Its result is only written to the log and the reason text, to compare it with AIMI. Boost never doses.</string>
     <string name="pref_title_oaps_aimi_enable_steps_from_watch">AIMI enable steps from watch</string>
     <string name="pref_title_oaps_aimi_pregnancy">AIMI pregnancy</string>
     <string name="pref_title_oaps_aimi_pregnancy_pre_tdd">Total daily insulin before pregnancy (U/day)</string>
