@@ -18,6 +18,7 @@ import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.scenes.SceneExpiryCheck
 import app.aaps.core.interfaces.widget.WidgetUpdater
 import app.aaps.core.interfaces.workflow.CalculationWorkflow
+import app.aaps.core.keys.IntKey
 import app.aaps.core.keys.UnitDoubleKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.objects.workflow.WorkOutcome
@@ -27,6 +28,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 /**
  * Merged tail-of-chain worker covering: APS loop invocation, widget update,
@@ -102,15 +104,27 @@ class PostCalculationRunner(
      * it. Before, that BG got no loop run at all. Once a decision is stored the BG stays used: the
      * enactment after it cannot be cancelled and may have reached the pump, and a second automatic run
      * for the same BG must not follow.
+     *
+     * With [IntKey.LoopMinMinutesBetweenBgRuns] above 0, a new BG that comes too soon after the BG of
+     * the last automatic run is skipped, see [isTooSoonForLoop]. This is for sensors that send every
+     * minute: the whole loop then runs about as often as with a 5 minute sensor, which saves battery.
+     * A skipped BG is not marked as used, so the next BG is checked again.
      */
     private suspend fun invokeLoop() {
         val glucoseValue = iobCobCalculator.ads.actualBg() ?: return
         if (glucoseValue.timestamp <= loop.lastBgTriggeredRun) return
+        val minMinutes = preferences.get(IntKey.LoopMinMinutesBetweenBgRuns)
+        if (isTooSoonForLoop(glucoseValue.timestamp, loop.lastBgTriggeredRun, minMinutes)) {
+            aapsLogger.debug(LTag.APS, "Loop skipped for BG at ${glucoseValue.timestamp}: less than $minMinutes min after the last loop BG")
+            return
+        }
         val previousTrigger = loop.lastBgTriggeredRun
         val decisionBefore = loop.lastRun?.lastAPSRun
         loop.lastBgTriggeredRun = glucoseValue.timestamp
+        val start = TimeSource.Monotonic.markNow()
         try {
             loop.invoke("Calculation for $glucoseValue", true)
+            aapsLogger.info(LTag.CORE, "[TIMING] loop run for new BG: ${start.elapsedNow().inWholeMilliseconds} ms")
         } catch (e: CancellationException) {
             if (loop.lastRun?.lastAPSRun == decisionBefore) loop.lastBgTriggeredRun = previousTrigger
             throw e
@@ -178,3 +192,17 @@ class PostCalculationRunner(
     }
 
 }
+
+/**
+ * True when the loop should wait for a later BG: [minMinutes] is above 0 and the new BG is less than
+ * [minMinutes] after the BG of the last automatic loop run.
+ *
+ * 30 seconds of slack, so a 5 minute sensor whose readings come a few seconds early is never
+ * skipped, and a 1 minute sensor runs the loop on every fifth reading with a setting of 5.
+ */
+internal fun isTooSoonForLoop(bgTimestamp: Long, lastLoopBgTimestamp: Long, minMinutes: Int): Boolean {
+    if (minMinutes <= 0 || lastLoopBgTimestamp <= 0) return false
+    return bgTimestamp - lastLoopBgTimestamp < minMinutes * 60_000L - LOOP_SPACING_SLACK_MS
+}
+
+private const val LOOP_SPACING_SLACK_MS = 30_000L

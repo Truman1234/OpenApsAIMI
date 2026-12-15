@@ -4,6 +4,7 @@ import app.aaps.core.data.time.SystemTimeZone
 import app.aaps.core.interfaces.utils.MidnightTime
 import app.aaps.plugins.aps.openAPSAIMI.llm.claude.ClaudeModelResolver
 import app.aaps.plugins.aps.openAPSAIMI.llm.gemini.GeminiModelResolver
+import app.aaps.plugins.aps.openAPSAIMI.boost.AimiBoostShadow
 import app.aaps.plugins.aps.openAPSAIMI.extensions.aimiTickGlucoseStatus
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiKeyValueCache
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
@@ -14,16 +15,7 @@ import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.plugins.aps.compose.OpenAPSComposeContent
-import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaBooleanKey
-import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaCoordinator
-import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaDoubleStateKey
-import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaFloorPercentMigration
-import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaIntKey
-import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaUnitDoubleKey
-import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaIntStateKey
-import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaLongStateKey
-import app.aaps.plugins.aps.openAPSAIMI.dka.AimiDkaStringKey
-import app.aaps.plugins.aps.openAPSAIMI.dka.BgPoint
+import app.aaps.plugins.aps.openAPSAIMI.dka.DkaProtection
 import app.aaps.plugins.aps.openAPSAIMI.keys.AimiLongKey
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.EndometriosisFlareSwitchWatcher
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiPlatformActions
@@ -438,13 +430,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
         ClaudeModelResolver.bind(preferences)
         preferences.registerPreferences(AimiLongKey.entries)
         preferences.registerPreferences(AimiStringKey.entries)
-        preferences.registerPreferences(AimiDkaBooleanKey.entries)
-        preferences.registerPreferences(AimiDkaIntKey.entries)
-        preferences.registerPreferences(AimiDkaUnitDoubleKey.entries)
-        preferences.registerPreferences(AimiDkaStringKey.entries)
-        preferences.registerPreferences(AimiDkaDoubleStateKey.entries)
-        preferences.registerPreferences(AimiDkaLongStateKey.entries)
-        preferences.registerPreferences(AimiDkaIntStateKey.entries)
+        dkaProtection.registerPreferences()
 
         // Diagnostic (2026-07-22): trace the simplified PK/PD "tail power" slider key to pin the
         // reported startup reset. The startup snapshot answers "did the value survive the restart?";
@@ -476,12 +462,8 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
         ).takeIf { it.isNotEmpty() }?.let {
             aapsLogger.info(LTag.APS, "AIMI deleted settings removed: $it")
         }
-        // The DKA floor percentage used to allow up to 100. A value an older build stored above the
-        // new maximum is written back into range, so the screen and the loop agree. Safe on every
-        // start: a value already in range is left alone. See AimiDkaFloorPercentMigration.
-        AimiDkaFloorPercentMigration.capStored(preferences)?.let {
-            aapsLogger.info(LTag.APS, "AIMI DKA floor percent capped to the key range: $it")
-        }
+        // Caps a DKA floor percentage stored by an older build. See DkaProtection.migrate.
+        dkaProtection.migrate()
         tailDampingTraceJob?.cancel()
         tailDampingTraceJob = rxBus.toFlow(EventPreferenceChange::class)
             .onEach { event ->
@@ -1262,7 +1244,13 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     }
 
 
-    private val dkaCoordinator by lazy { AimiDkaCoordinator(preferences, rh, notificationManager, aapsLogger, profileUtil, dkaStatus) }
+    private val dkaProtection by lazy {
+        DkaProtection(preferences, rh, notificationManager, aapsLogger, profileUtil, dkaStatus, persistenceLayer, tddCalculator, dateUtil)
+    }
+
+    private val boostShadow by lazy {
+        AimiBoostShadow(preferences, persistenceLayer, tddCalculator, profileUtil, aapsLogger)
+    }
 
     override suspend fun invoke(initiator: String, tempBasalFallback: Boolean): Unit = withContext(Dispatchers.Default) {
         aapsLogger.debug(LTag.APS, "invoke from $initiator tempBasalFallback: $tempBasalFallback")
@@ -1971,39 +1959,46 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 holdSmbInsideLoopInterval(it, now)
                 // --- AIMI DKA protection: risk notification, optional SMB pause, semaglutide basal floor.
                 // Runs on the RT before it becomes the APS result; a failure here must never stop the loop.
-                val rtForDka = it
-                runCatching {
-                    val dkaNow = dateUtil.now()
-                    val bgHistory = persistenceLayer.getBgReadingsDataFromTime(dkaNow - 6L * 60 * 60 * 1000, ascending = false)
-                        .map { gv -> BgPoint(gv.timestamp, gv.value) }
-                    val delivered3h = tddCalculator.calculateDaily(-3, 0)?.totalAmount ?: 0.0
-                    val tdd7 = tddCalculator.averageTDD(tddCalculator.calculate(7, allowMissingDays = false))?.data?.totalAmount
-                        ?: preferences.get(DoubleKey.OApsAIMITDD7)
-                    val lastSiteChange = persistenceLayer
-                        .getTherapyEventDataFromTime(dkaNow - 7L * 24 * 60 * 60 * 1000, TE.Type.CANNULA_CHANGE, true)
-                        .lastOrNull()?.timestamp
-                    val scheduledBasal = profile.getBasal()
-                    dkaCoordinator.process(
-                        rtForDka,
-                        AimiDkaCoordinator.Inputs(
-                            nowMs = dkaNow,
-                            bgMgdl = glucoseStatus.glucose,
-                            bgHistory = bgHistory,
-                            insulinDelivered3h = delivered3h,
-                            iob = iobArray.firstOrNull()?.iob ?: 0.0,
-                            cobGrams = mealData.mealCOB,
-                            tdd = tdd7,
-                            lastSiteChangeMs = lastSiteChange,
-                            scheduledBasalUph = scheduledBasal,
-                            maxBasalUph = maxOf(preferences.get(DoubleKey.ApsMaxBasal), scheduledBasal),
-                            runningTempRateUph = currentTemp.rate,
-                            runningTempMinutes = currentTemp.duration
-                        )
-                    )
-                }.onFailure { e -> aapsLogger.error(LTag.APS, "AIMI DKA protection failed", e) }
+                dkaProtection.run(
+                    rt = it,
+                    bgMgdl = glucoseStatus.glucose,
+                    iob = iobArray.firstOrNull()?.iob ?: 0.0,
+                    cobGrams = mealData.mealCOB,
+                    scheduledBasalUph = profile.getBasal(),
+                    currentTemp = currentTemp,
+                    fallbackTdd = preferences.get(DoubleKey.OApsAIMITDD7)
+                )
 
                 // After the last change to the SMB of this tick: report the SMB really decided (rule A10).
                 mlTick.finish(it) { message -> aapsLogger.error(LTag.APS, message) }
+                // Boost shadow mode (off by default): Boost runs on the same data and only adds one
+                // line to the reason text. It never changes the SMB, the temp basal or any other field.
+                boostShadow.runIfEnabled(
+                    rt = it,
+                    nowMs = now,
+                    glucoseStatus = glucoseStatus,
+                    currentTemp = currentTemp,
+                    iobArray = iobArray,
+                    mealData = mealData,
+                    profile = profile,
+                    insulinPeakMin = profile.iCfg.peak,
+                    currentBasal = ch.fromPump(pump.baseBasalRate),
+                    maxIob = oapsProfile.max_iob,
+                    maxBasal = oapsProfile.max_basal,
+                    bolusIncrement = oapsProfile.bolus_increment,
+                    skipNeutralTemps = oapsProfile.skip_neutral_temps,
+                    microBolusAllowed = microBolusAllowed,
+                    flatBGsDetected = flatBGsDetected,
+                    enableUam = oapsProfile.enableUAM,
+                    smbSwitches = AimiBoostShadow.SmbSwitches(
+                        withCob = oapsProfile.enableSMB_with_COB,
+                        withTempTarget = oapsProfile.enableSMB_with_temptarget,
+                        withHighTempTarget = oapsProfile.allowSMB_with_high_temptarget,
+                        always = oapsProfile.enableSMB_always,
+                        afterCarbs = oapsProfile.enableSMB_after_carbs,
+                    ),
+                    outUnits = oapsProfile.out_units,
+                )
                 val determineBasalResult = apsResultProvider().with(it)
                 
                 if (it.predBGs != null) {

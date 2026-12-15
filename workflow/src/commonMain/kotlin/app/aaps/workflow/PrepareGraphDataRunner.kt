@@ -64,6 +64,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 
 /**
  * Merged worker covering: BG load+smooth, bucketed data prep, BG readings prep,
@@ -106,11 +107,13 @@ class PrepareGraphDataRunner(
     override suspend fun run(job: String, generation: Long, isStopped: () -> Boolean): WorkOutcome {
         val data = workflowChainData.prepareFor(job, generation)
             ?: return WorkOutcome.StaleInput
+        // Battery diagnosis: time of each step, logged as one line at the end of a full run.
+        val steps = StepTimes()
 
         // ===== Phase 1: Load BG into ads + smooth (was LoadBgDataWorker) =====
         if (data.bgDataReload) {
-            data.iobCobCalculator.ads.loadBgData(data.end)
-            data.iobCobCalculator.ads.smoothData()
+            steps.time("loadBg") { data.iobCobCalculator.ads.loadBgData(data.end) }
+            steps.time("smooth") { data.iobCobCalculator.ads.smoothData() }
             rxBus.send(EventBucketedDataCreated())
             // Not clearCache(): a new BG changes nothing in the IOB of the past, and without the cache the
             // whole history was calculated again for every BG. Cleared here since 2021 (36040b7ed2); the two
@@ -125,11 +128,11 @@ class PrepareGraphDataRunner(
         if (data.liveWindow) data.overviewData.moveLiveWindowTo(Instant.fromEpochMilliseconds(dateUtil.now()), SystemTimeZone.current())
 
         // ===== Phase 2: Bucketed data → cache (was PrepareBucketedDataWorker) =====
-        graphStep("prepareBucketedData") { prepareBucketedData(data) }
+        steps.time("bucketed") { graphStep("prepareBucketedData") { prepareBucketedData(data) } }
         if (isStopped()) return WorkOutcome.Stopped
 
         // ===== Phase 3: BG readings → cache (was PrepareBgDataWorker) =====
-        graphStep("prepareBgData") { prepareBgData(data) }
+        steps.time("bgGraph") { graphStep("prepareBgData") { prepareBgData(data) } }
 
         data.signals.emitProgress(CalculationWorkflow.ProgressData.DRAW_BG, 100)
         if (isStopped()) return WorkOutcome.Stopped
@@ -138,9 +141,12 @@ class PrepareGraphDataRunner(
         // True once this run no longer owns the chain: it was stopped, or a newer generation took the
         // slot. Asked again right before the result is published, see publishAds().
         val superseded = { isStopped() || workflowChainData.prepareFor(job, generation) == null }
-        if (activePlugin.activeSensitivity.isOref1) runIobCobOref1(data, isStopped, superseded) else runIobCobOref(data, isStopped, superseded)
+        steps.time("iobCob") {
+            if (activePlugin.activeSensitivity.isOref1) runIobCobOref1(data, isStopped, superseded) else runIobCobOref(data, isStopped, superseded)
+        }
         if (isStopped()) return WorkOutcome.Stopped
-        graphStep("prepareIobAutosensGraphData") { prepareIobAutosensGraphData(data, isStopped) }
+        steps.time("iobGraph") { graphStep("prepareIobAutosensGraphData") { prepareIobAutosensGraphData(data, isStopped) } }
+        aapsLogger.info(LTag.CORE, "[TIMING] prepare $job: $steps")
         if (isStopped()) return WorkOutcome.Stopped
         data.signals.emitProgress(CalculationWorkflow.ProgressData.DRAW_IOB, 100)
 
@@ -910,4 +916,21 @@ class PrepareGraphDataRunner(
         data.signals.emitProgress(CalculationWorkflow.ProgressData.PREPARE_IOB_AUTOSENS_DATA, 100)
     }
 
+}
+
+/** Battery diagnosis: the time of named steps, printed as `name=12 ms, ...`. */
+internal class StepTimes {
+
+    private val times = mutableListOf<Pair<String, Long>>()
+
+    suspend fun <T> time(name: String, body: suspend () -> T): T {
+        val start = TimeSource.Monotonic.markNow()
+        try {
+            return body()
+        } finally {
+            times += name to start.elapsedNow().inWholeMilliseconds
+        }
+    }
+
+    override fun toString(): String = times.joinToString { (name, ms) -> "$name=$ms ms" }
 }

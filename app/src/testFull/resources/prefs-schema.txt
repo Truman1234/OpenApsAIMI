@@ -164,10 +164,16 @@ aimi_meal_advisor_compose|ApsIntentKey|false
 aimi_meal_advisor_trigger|BooleanKey|true
 aimi_meal_factor_scale_repaired|BooleanNonKey|true
 aimi_ml_aimi_active_model|MlStringKey|false
+aimi_ml_aimi_direct_trial|MlBooleanKey|false
 aimi_ml_aimi_inference|MlBooleanKey|false
 aimi_ml_aimi_train_last_outcome|MlStringKey|false
 aimi_ml_aimi_train_last_start_ms|MlLongKey|false
 aimi_ml_aimi_train_master_seed|MlStringKey|false
+aimi_ml_aimi_trial_baseline|MlStringKey|false
+aimi_ml_aimi_trial_last_stop|MlStringKey|false
+aimi_ml_aimi_trial_model|MlStringKey|false
+aimi_ml_aimi_trial_start_ms|MlLongKey|false
+aimi_ml_aimi_trial_stops|MlLongKey|false
 aimi_ml_smb_active_model|MlStringKey|false
 aimi_ml_smb_adjustment|MlBooleanKey|false
 aimi_ml_smb_train_last_outcome|MlStringKey|false
@@ -479,6 +485,7 @@ key_aimi_basal_projected_error|BooleanKey|true
 key_aimi_basal_slew_limit|BooleanKey|true
 key_aimi_basal_stack_terminal_cap|BooleanKey|true
 key_aimi_basal_terminal_invariants|BooleanKey|true
+key_aimi_boost_shadow|BooleanKey|true
 key_aimi_context_enabled|BooleanKey|true
 key_aimi_context_llm_enabled|BooleanKey|true
 key_aimi_dia_governor_enabled|BooleanKey|true
@@ -669,6 +676,7 @@ local_profile_data|StringNonKey|true
 local_profile_last_change|LongNonKey|true
 location|StringKey|true
 log_%s|BooleanComposedKey|true
+loop_min_minutes_between_bg_runs|IntKey|true
 loop_openmode_min_change|IntKey|true
 low_mark|UnitDoubleKey|true
 low_temptarget_lowers_sensitivity|BooleanKey|true
