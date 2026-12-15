@@ -21,6 +21,7 @@ import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.min
+import kotlin.time.TimeSource
 
 /**
  * AimiSmbTrainer — Singleton managing the ML model lifecycle for SMB refinement.
@@ -199,8 +200,10 @@ object AimiSmbTrainer {
         scope.launch {
             if (trainMutex.isLocked) return@launch  // Another training in progress
             trainMutex.withLock {
+                val start = TimeSource.Monotonic.markNow()
                 try {
                     trainNow(storage, dir, csvFile, minLearningQuality, relaxedFilter)
+                    trainingTiming.store("SMB model training attempt: ${start.elapsedNow().inWholeMilliseconds} ms")
                 } catch (e: Exception) {
                     recordFailure()
                     recordResult(
@@ -217,6 +220,12 @@ object AimiSmbTrainer {
             }
         }
     }
+
+    /** Battery diagnosis: the time of the last training attempt, until the loop logs it. */
+    private val trainingTiming = AtomicReference<String?>(null)
+
+    /** The time of the last training attempt as a log text, once; null when there is no new one. */
+    fun takeTrainingTiming(): String? = trainingTiming.exchange(null)
 
     /**
      * Outcome of the most recent training ATTEMPT ([TrainingOutcome.TRAINED],

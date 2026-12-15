@@ -48,6 +48,11 @@ kotlin {
         jvmMain.get().dependsOn(appleJvmMain)
         iosMain.get().dependsOn(appleJvmMain)
 
+        jvmMain {
+            // The Boost models, so the desktop app and the JVM tests read the same files as Android.
+            resources.srcDir("src/boostModels")
+        }
+
         iosMain {
             dependencies {
                 // Darwin runs on NSURLSession, so an iOS build gets the system's own connection
@@ -104,6 +109,8 @@ kotlin {
 
         androidMain {
             resources.srcDir(bundledUamModel)
+            // The Boost models (boost/*.json), read as Java resources by readBoostModelText.
+            resources.srcDir("src/boostModels")
             dependencies {
                 // AimiParityCaptureHook turns the real Android tick into contract types so the run
                 // can be replayed against the shared engine. That hook is the thing that proves the

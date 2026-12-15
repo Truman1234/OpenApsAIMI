@@ -76,6 +76,7 @@ import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.loop.events.EventLoopSetLastRunGui
 import app.aaps.plugins.aps.loop.extensions.jsonObject
 import app.aaps.plugins.aps.loop.runningMode.RunningModeReconciler
+import app.aaps.plugins.aps.openAPSAIMI.ml.AimiSmbTrainer
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.ContributesIntoMap
@@ -101,6 +102,7 @@ import kotlinx.serialization.json.putJsonObject
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import dev.zacsweers.metro.IntKey as MetroIntKey
 
 @ContributesIntoMap(AppScope::class, binding = binding<PluginBase>())
@@ -582,8 +584,12 @@ class LoopPlugin(
             if (ch.fromPump(pump.baseBasalRate) < 0.01) return@withContext
             val usedAPS = activePlugin.activeAPS ?: return@withContext
             if (usedAPS.isEnabled()) {
+                val apsStart = TimeSource.Monotonic.markNow()
                 usedAPS.invoke(initiator, tempBasalFallback)
                 apsResult = usedAPS.lastAPSResult
+                // Battery diagnosis: the APS decision alone (AIMI with its models), without the pump part.
+                aapsLogger.info(LTag.CORE, "[TIMING] APS ${(usedAPS as PluginBase).name}: ${apsStart.elapsedNow().inWholeMilliseconds} ms")
+                AimiSmbTrainer.takeTrainingTiming()?.let { aapsLogger.info(LTag.CORE, "[TIMING] $it") }
             }
 
             // Check if we have any result
@@ -1154,6 +1160,7 @@ class LoopPlugin(
         title = CoreUiStrings.loop,
         items = listOf(
             IntKey.LoopOpenModeMinChange,
+            IntKey.LoopMinMinutesBetweenBgRuns,
             BooleanKey.ApsPublishDisplayedIob,
         ),
         icon = pluginDescription.icon

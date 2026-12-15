@@ -281,6 +281,7 @@ internal object AimiSettingsManifest {
     val entries: List<AimiSettingEntry> = listOf(
         AimiSettingEntry(BooleanKey.OApsAIMIMLtraining, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMISmbTrainingRelaxedFilter, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
+        AimiSettingEntry(BooleanKey.OApsAIMIBoostShadow, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.OApsAIMISmbTrainingMinQuality, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMIEnableStepsFromWatch, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMIpregnancy, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),

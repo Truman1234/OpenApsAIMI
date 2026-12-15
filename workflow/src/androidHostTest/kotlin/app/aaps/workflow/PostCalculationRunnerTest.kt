@@ -9,6 +9,7 @@ import app.aaps.core.interfaces.overview.graph.OverviewDataCache
 import app.aaps.core.interfaces.scenes.SceneExpiryCheck
 import app.aaps.core.interfaces.widget.WidgetUpdater
 import app.aaps.core.interfaces.workflow.CalculationSignalsEmitter
+import app.aaps.core.keys.IntKey
 import app.aaps.core.objects.workflow.WorkOutcome
 import app.aaps.shared.tests.TestBaseWithProfile
 import com.google.common.truth.Truth.assertThat
@@ -97,6 +98,46 @@ class PostCalculationRunnerTest : TestBaseWithProfile() {
         Assertions.assertEquals(WorkOutcome.Success, result)
         verify(loop).invoke(any(), any(), any())
         verify(widgetUpdater).update("WorkFlow")
+    }
+
+    @Test
+    fun `minimum time between runs skips a bg that comes one minute later`() = runTest {
+        val ads = mock<AutosensDataStore>()
+        val bg = mock<InMemoryGlucoseValue>()
+        val lastLoopBg = 1_800_000_000_000L
+        whenever(bg.timestamp).thenReturn(lastLoopBg + 60_000L)
+        whenever(iobCobCalculator.ads).thenReturn(ads)
+        whenever(ads.actualBg()).thenReturn(bg)
+        whenever(loop.lastBgTriggeredRun).thenReturn(lastLoopBg)
+        whenever(preferences.get(IntKey.LoopMinMinutesBetweenBgRuns)).thenReturn(5)
+        val data = dataWith(runLoopAndWidgetPhase = true)
+        whenever(workflowChainData.postFor(any(), any())).thenReturn(data)
+
+        val result = run()
+
+        Assertions.assertEquals(WorkOutcome.Success, result)
+        verify(loop, never()).invoke(any(), any(), any())
+        // The skipped BG is not marked as used, so the next BG is checked again.
+        verify(loop, never()).lastBgTriggeredRun = any()
+        verify(widgetUpdater).update("WorkFlow")
+    }
+
+    @Test
+    fun `minimum time between runs lets a bg five minutes later run the loop`() = runTest {
+        val ads = mock<AutosensDataStore>()
+        val bg = mock<InMemoryGlucoseValue>()
+        val lastLoopBg = 1_800_000_000_000L
+        whenever(bg.timestamp).thenReturn(lastLoopBg + 300_000L)
+        whenever(iobCobCalculator.ads).thenReturn(ads)
+        whenever(ads.actualBg()).thenReturn(bg)
+        whenever(loop.lastBgTriggeredRun).thenReturn(lastLoopBg)
+        whenever(preferences.get(IntKey.LoopMinMinutesBetweenBgRuns)).thenReturn(5)
+        val data = dataWith(runLoopAndWidgetPhase = true)
+        whenever(workflowChainData.postFor(any(), any())).thenReturn(data)
+
+        run()
+
+        verify(loop).invoke(any(), any(), any())
     }
 
     // The chain that reaches this runner does not have to be the chain the new BG started - a BG chain

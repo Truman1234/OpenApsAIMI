@@ -299,6 +299,15 @@ enum class IntKey(
         visibility = ElementVisibility.stringNotEmpty { StringKey.ProtectionMasterPassword }
     ),
     SafetyMaxCarbs(key = "treatmentssafety_maxcarbs", defaultValue = 48, min = 1, max = 200, title = KeysStrings.pref_title_max_carbs, unitType = UnitType.GRAMS, sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)),
+    LoopMinMinutesBetweenBgRuns(
+        key = "loop_min_minutes_between_bg_runs",
+        defaultValue = 0,
+        min = 0,
+        max = 5,
+        title = KeysStrings.pref_title_loop_min_minutes_between_bg_runs,
+        summary = KeysStrings.pref_summary_loop_min_minutes_between_bg_runs,
+        unitType = UnitType.MIN
+    ),
     LoopOpenModeMinChange(
         key = "loop_openmode_min_change",
         defaultValue = 30,

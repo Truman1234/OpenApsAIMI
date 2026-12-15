@@ -484,6 +484,8 @@ enum class BooleanKey(
     OApsAIMIWCycleRequireConfirm("key_use_Aimi_wcycle_require_confirm", false, title = KeysStrings.pref_title_oaps_aimi_w_cycle_require_confirm),
     OApsAIMINightGrowthEnabled("key_oaps_aimi_ngr_enabled", false, title = KeysStrings.pref_title_oaps_aimi_night_growth_enabled),
     OApsAIMIPkpdEnabled("key_aimi_pkpd_enabled", false, title = KeysStrings.pref_title_oaps_aimi_pkpd_enabled),
+    // Runs Boost next to AIMI for comparison. It only writes to the log and the reason text, it never doses.
+    OApsAIMIBoostShadow("key_aimi_boost_shadow", false, title = KeysStrings.pref_title_aimi_boost_shadow, summary = KeysStrings.pref_summary_aimi_boost_shadow),
     /**
      * TAP-G: blend the profile insulin peak with the learned PK/PD peak. Also the field off switch of
      * the causal context path for the peak: off = no causal peak shift (and no trajectory nudge).
