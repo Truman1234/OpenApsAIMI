@@ -234,6 +234,32 @@ class G6SessionMachineTest {
     }
 
     @Test
+    fun aBackfillReadingInTheFutureIsDroppedAndTheRestIsKept() {
+        val future = G6_FIXTURE_TRANSMITTER_TIME + G6SessionTiming.BACKFILL_FUTURE_MARGIN_SECONDS + 1L
+        val frame = g6BackfillFrame(5_730_698L, future)
+        val machine = reachBackfillRequest()
+        machine.accept(G6Characteristic.CONTROL, g6BackfillAck(frame.size, G6Crc16.value(frame), 5_730_698L, future))
+        machine.accept(G6Characteristic.CONTROL, broken())
+        val done = machine.accept(G6Characteristic.BACKFILL, frame)
+        assertEquals(G6SessionPhase.CLOSED, done.phase)
+        assertEquals(listOf(5_730_698L), done.backfillGlucose.map { it.timestampDexSeconds })
+        assertEquals(G6BackfillOutcome.COMPLETE, machine.backfillOutcome)
+        assertTrue(done.events.any { "backfill dropped 1 readings" in it.text })
+    }
+
+    @Test
+    fun aBackfillReadingFromBeforeTheSessionIsDropped() {
+        val old = G6_FIXTURE_SESSION_START - 300L
+        val frame = g6BackfillFrame(old, 5_730_698L)
+        val machine = reachBackfillRequest()
+        machine.accept(G6Characteristic.CONTROL, g6BackfillAck(frame.size, G6Crc16.value(frame), old, 5_730_698L))
+        machine.accept(G6Characteristic.CONTROL, broken())
+        val done = machine.accept(G6Characteristic.BACKFILL, frame)
+        assertEquals(listOf(5_730_698L), done.backfillGlucose.map { it.timestampDexSeconds })
+        assertEquals(G6BackfillOutcome.COMPLETE, machine.backfillOutcome)
+    }
+
+    @Test
     fun aPartialBackfillDeliversItsPrefixWhenTheWaitEnds() {
         val first = byteArrayOf(1, 0, 0, 0, 0, 0) + "8a715700cc0006ff".g6Hex()
         // The answer announces two frames; only the first comes.
@@ -312,7 +338,8 @@ class G6SessionMachineTest {
         machine.start()
         machine.accept(G6Characteristic.AUTHENTICATION, authRx())
         machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
-        machine.accept(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex())
+        // The session starts before the reading, so its backfill is not dropped as from an older sensor.
+        machine.accept(G6Characteristic.CONTROL, g6TimeRx())
         val reading = machine.accept(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex())
         assertEquals(5730698L, reading.snapshot.timestampDexSeconds)
         assertEquals(G6Opcode.GLUCOSE_BACKFILL_TX, reading.writes.single().bytes[0].toInt() and 0xff)

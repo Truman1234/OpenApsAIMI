@@ -72,6 +72,31 @@ class G6BackfillAssembler {
     }
 }
 
+/**
+ * The backfill points that can be real readings, checked one by one (as G6SensorKit does since
+ * its PR 16).
+ *
+ * The CRC and the exact start and end of the answer already reject a stream that is not glucose.
+ * This is a second guard for single records:
+ * - A reading later than the transmitter clock, plus [G6SessionTiming.BACKFILL_FUTURE_MARGIN_SECONDS],
+ *   cannot be real. It would also move the stored cursor into the future, so no backfill would
+ *   be asked until the clock catches up.
+ * - A reading from before the start of the running sensor session belongs to an older sensor.
+ *
+ * A bound that is not known (null) is not checked.
+ */
+fun plausibleBackfill(
+    points: List<G6GlucosePoint>,
+    transmitterNowDexSeconds: Long?,
+    sessionStartDexSeconds: Long?,
+): List<G6GlucosePoint> = points.filter { point ->
+    val time = point.timestampDexSeconds
+    val notInFuture = transmitterNowDexSeconds == null ||
+        time <= transmitterNowDexSeconds + G6SessionTiming.BACKFILL_FUTURE_MARGIN_SECONDS
+    val notBeforeSession = sessionStartDexSeconds == null || time >= sessionStartDexSeconds
+    notInFuture && notBeforeSession
+}
+
 /** What happened to the backfill of one connection. The driver moves its stored cursor from this. */
 enum class G6BackfillOutcome {
 
