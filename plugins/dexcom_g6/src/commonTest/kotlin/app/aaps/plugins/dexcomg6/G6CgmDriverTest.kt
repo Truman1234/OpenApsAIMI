@@ -603,7 +603,8 @@ class G6CgmDriverTest {
         val packets = mutableListOf(
             packet(G6Characteristic.AUTHENTICATION, authRx()),
             packet(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01)),
-            packet(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex()),
+            // The session starts before the reading, so its backfill is not dropped as from an older sensor.
+            packet(G6Characteristic.CONTROL, g6TimeRx()),
             packet(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex()),
             packet(G6Characteristic.CONTROL, G6Crc16.append(body)),
             packet(G6Characteristic.CONTROL, byteArrayOf(0)),

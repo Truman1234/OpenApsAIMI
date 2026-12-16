@@ -91,4 +91,11 @@ object G6SessionTiming {
      * missed, so backfill is asked. Readings come every 300 s; 330 s leaves room for clock jitter.
      */
     const val BACKFILL_GAP_SECONDS: Long = 330L
+
+    /**
+     * A backfill reading may be this much later than the transmitter clock. A real reading is
+     * never later than the clock; the room is for the time between the time message and the
+     * backfill. Same value as G6SensorKit.
+     */
+    const val BACKFILL_FUTURE_MARGIN_SECONDS: Long = 60L
 }

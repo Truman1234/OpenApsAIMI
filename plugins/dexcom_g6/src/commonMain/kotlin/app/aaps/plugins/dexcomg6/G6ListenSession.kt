@@ -29,6 +29,7 @@ class G6ListenSession(
     private val assembler = G6BackfillAssembler()
     private var backfillAck: G6BackfillRx? = null
     private var heardTime = false
+    private var timeHeardAtMs: Long? = null
 
     var live: G6GlucosePoint? = null
         private set
@@ -83,6 +84,7 @@ class G6ListenSession(
         val time = G6Messages.parseTransmitterTimeRx(payload)
             ?: return event(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, "listen: transmitter time did not parse")
         heardTime = true
+        timeHeardAtMs = nowMs()
         learnedDexEpochMs = nowMs() - time.currentTime * 1000L
         snapshot = snapshot.copy(
             transmitterTimeDexSeconds = time.currentTime,
@@ -155,10 +157,23 @@ class G6ListenSession(
             points.first().timestampDexSeconds == ack.startTime &&
             points.last().timestampDexSeconds == ack.endTime
         if (!ok) return event(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, "listen: backfill times do not match")
-        backfill = points
+        val kept = plausibleBackfill(points, transmitterNow(), snapshot.sessionStartDexSeconds)
+        backfill = kept
         backfillAck = null
-        val note = note(G6LogMarkers.BG, G6DialogueOutcome.OK, "listen: backfill glucose ${points.size}")
-        return G6Turn(snapshot.phase, emptyList(), listOf(note), snapshot, points)
+        val notes = mutableListOf(note(G6LogMarkers.BG, G6DialogueOutcome.OK, "listen: backfill glucose ${kept.size}"))
+        val dropped = points.size - kept.size
+        if (dropped > 0) {
+            notes += note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, "listen: backfill dropped $dropped readings in the future or before the session")
+        }
+        return G6Turn(snapshot.phase, emptyList(), notes, snapshot, kept)
+    }
+
+    /** The transmitter clock now: from the time message of this link, or else from [dexEpochMs]. */
+    private fun transmitterNow(): Long? {
+        if (!heardTime) return estimatedTransmitterTime()
+        val heard = snapshot.transmitterTimeDexSeconds ?: return null
+        val at = timeHeardAtMs ?: return heard
+        return heard + ((nowMs() - at) / 1000L).coerceAtLeast(0L)
     }
 
     private fun estimatedTransmitterTime(): Long? {
