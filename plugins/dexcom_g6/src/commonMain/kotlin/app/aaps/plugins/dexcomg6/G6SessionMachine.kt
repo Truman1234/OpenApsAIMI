@@ -51,6 +51,7 @@ class G6SessionMachine(
     private var backfillAfterDex: Long? = null
     private var backfillAck: G6BackfillRx? = null
     private var assembler: G6BackfillAssembler? = null
+    private var timeHeardAtMs: Long? = null
 
     /** How the backfill of this connection ended. [G6BackfillOutcome.NOT_REQUESTED] until one is asked. */
     var backfillOutcome: G6BackfillOutcome = G6BackfillOutcome.NOT_REQUESTED
@@ -232,6 +233,7 @@ class G6SessionMachine(
     private fun onTime(payload: ByteArray): G6Turn {
         val time = G6Messages.parseTransmitterTimeRx(payload)
             ?: return fail(G6LogMarkers.ERROR, "transmitter time did not parse", control = true)
+        timeHeardAtMs = nowMs()
         snapshot = snapshot.copy(
             transmitterTimeDexSeconds = time.currentTime,
             sessionStartDexSeconds = if (time.hasValidSensorSession) time.sessionStartTime else null,
@@ -495,7 +497,8 @@ class G6SessionMachine(
         if (ack != null && ack.bufferLength > 0L) {
             val checked = checkBackfill(ack, assembler)
             backfillOutcome = checked.first
-            points = checked.second
+            points = plausibleBackfill(checked.second, transmitterNow(), snapshot.sessionStartDexSeconds)
+            val dropped = checked.second.size - points.size
             events.add(
                 when (backfillOutcome) {
                     G6BackfillOutcome.COMPLETE -> note(G6LogMarkers.BG, G6DialogueOutcome.OK, "backfill glucose ${points.size}")
@@ -508,9 +511,19 @@ class G6SessionMachine(
                     else -> note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, checked.third, continued = true)
                 },
             )
+            if (dropped > 0) {
+                events.add(note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, "backfill dropped $dropped readings in the future or before the session", continued = true))
+            }
         }
         val disconnect = disconnect()
         return turn(disconnect.writes, events + disconnect.events, points)
+    }
+
+    /** The transmitter clock now: the time message of this link plus the time since it came. */
+    private fun transmitterNow(): Long? {
+        val heard = snapshot.transmitterTimeDexSeconds ?: return null
+        val at = timeHeardAtMs ?: return heard
+        return heard + ((nowMs() - at) / 1000L).coerceAtLeast(0L)
     }
 
     /**
