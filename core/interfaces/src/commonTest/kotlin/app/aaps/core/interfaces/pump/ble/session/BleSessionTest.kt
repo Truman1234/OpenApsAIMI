@@ -369,6 +369,38 @@ class BleSessionTest {
     }
 
     @Test
+    fun `a short uuid is the same as its full form`() {
+        assertTrue(sameUuid("FFF1", "0000fff1-0000-1000-8000-00805f9b34fb"))
+        assertTrue(sameUuid("0000FFF1-0000-1000-8000-00805F9B34FB", "fff1"))
+        assertTrue(sameUuid("0000fff1", "FFF1"))
+        assertFalse(sameUuid("FFF1", "0000fff2-0000-1000-8000-00805f9b34fb"))
+        assertFalse(sameUuid("FFF1", "0000fff1-0000-1000-8000-00805f9b34fc"))
+    }
+
+    @Test
+    fun `a profile with 16 bit uuids finds the characteristics the central reports in full form`() {
+        val central = FakeCentral(BleAdapterState.PoweredOn)
+        val session = BleSession(
+            central,
+            BleProfile(
+                notifyCharacteristicUuid = "FFF1",
+                writeCharacteristicUuid = "FFF2",
+                serviceUuid = "FFF0",
+                writeMode = WriteMode.NoResponse
+            ),
+            null,
+            post = { block -> block() }
+        )
+        session.connect("AA")
+        session.onEvent(BleCentralEvent.Link("AA", connected = true, status = 0))
+        session.discoverServices()
+        session.onEvent(BleCentralEvent.Services("AA", uartServices(), status = 0))
+        assertTrue(session.findCharacteristics())
+        session.enableNotifications()
+        assertTrue(central.calls.contains("notify:false"))
+    }
+
+    @Test
     fun `an indicate-only characteristic asks for indications`() {
         val harness = harness()
         harness.session.connect("AA")

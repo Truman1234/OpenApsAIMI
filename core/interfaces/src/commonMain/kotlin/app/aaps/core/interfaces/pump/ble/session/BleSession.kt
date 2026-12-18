@@ -620,7 +620,24 @@ class BleSession(
     }
 }
 
-internal fun sameUuid(left: String, right: String): Boolean = left.equals(right, ignoreCase = true)
+/**
+ * True when both are the same Bluetooth UUID. A 16 bit (`FFF1`) or 32 bit form is the same as its
+ * full 128 bit form on the Bluetooth base UUID (`0000fff1-0000-1000-8000-00805f9b34fb`).
+ *
+ * The iOS central reports every UUID in the full form, while a profile may use the short form (the
+ * Dana profile does). A plain text compare then found no characteristic, so notifications were never
+ * switched on and the Dana-i closed the link after a few seconds (seen on 2026-12-18).
+ */
+internal fun sameUuid(left: String, right: String): Boolean = fullBleUuid(left) == fullBleUuid(right)
+
+private fun fullBleUuid(raw: String): String {
+    val hex = raw.lowercase()
+    return when (hex.length) {
+        4 -> "0000$hex-0000-1000-8000-00805f9b34fb"
+        8 -> "$hex-0000-1000-8000-00805f9b34fb"
+        else -> hex
+    }
+}
 
 internal fun writeWithResponse(mode: WriteMode, properties: Set<BleCharProperty>): Boolean = when (mode) {
     WriteMode.WithResponse -> true

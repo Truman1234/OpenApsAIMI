@@ -13,7 +13,7 @@ import app.aaps.core.interfaces.pump.ble.session.WriteMode
  */
 object DanaRsBleProfile {
 
-    /** CoreBluetooth gives the 16 bit form of the UUIDs. */
+    /** The short 16 bit form. The session matches it against the full form that CoreBluetooth reports. */
     const val SERVICE_UUID = "FFF0"
     const val READ_UUID = "FFF1"
     const val WRITE_UUID = "FFF2"
