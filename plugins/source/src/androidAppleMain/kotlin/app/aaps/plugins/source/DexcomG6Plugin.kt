@@ -154,6 +154,11 @@ class DexcomG6Plugin(
     private fun see(snapshot: G6StatusSnapshot) {
         lastSnapshot = snapshot
         if (snapshot.transmitterTimeDexSeconds != null) timedSnapshot = snapshot
+        val confirmed = DexcomG6Commands.confirmedAnswer(lastAnswer, snapshot)
+        if (confirmed != lastAnswer) {
+            lastAnswer = confirmed
+            aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: start answer ${confirmed?.answer} confirmed by a running session")
+        }
         val answer = snapshot.lastCommand
         if (answer != null && answer != lastAnswer) {
             lastAnswer = answer
