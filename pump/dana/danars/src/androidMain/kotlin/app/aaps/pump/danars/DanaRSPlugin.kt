@@ -59,6 +59,7 @@ import app.aaps.pump.dana.keys.DanaStringComposedKey
 import app.aaps.pump.dana.keys.DanaStringNonKey
 import app.aaps.pump.danars.compose.DanaRSComposeContent
 import app.aaps.pump.danars.services.DanaRSService
+import app.aaps.pump.danars.services.DanaRsTempBasalLogic
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -381,148 +382,25 @@ class DanaRSPlugin(
         danaRSService?.bolusStop()
     }
 
+    /** The temp basal decisions, shared with iOS. Sends through the bound service. */
+    private val tempBasalLogic = DanaRsTempBasalLogic(
+        aapsLogger = aapsLogger,
+        rh = rh,
+        dateUtil = dateUtil,
+        danaPump = danaPump,
+        temporaryBasalStorage = temporaryBasalStorage,
+        pumpEnactResultProvider = pumpEnactResultProvider,
+        pumpDescription = { pumpDescription },
+        baseBasalRate = { baseBasalRate.cU },
+        driver = { danaRSService }
+    )
+
     // This is called from APS
-    override suspend fun setTempBasalAbsolute(absoluteRate: Double, durationInMinutes: Int, enforceNew: Boolean, tbrType: PumpSync.TemporaryBasalType): PumpEnactResult {
-        var doTempOff = baseBasalRate.cU - absoluteRate == 0.0
-        val doLowTemp = absoluteRate < baseBasalRate.cU
-        val doHighTemp = absoluteRate > baseBasalRate.cU
+    override suspend fun setTempBasalAbsolute(absoluteRate: Double, durationInMinutes: Int, enforceNew: Boolean, tbrType: PumpSync.TemporaryBasalType): PumpEnactResult =
+        tempBasalLogic.setTempBasalAbsolute(absoluteRate, durationInMinutes, enforceNew, tbrType)
 
-        var percentRate = 0
-        // Any basal less than 0.10u/h will be dumped once per hour, not every 4 minutes. So if it's less than .10u/h, set a zero temp.
-        if (absoluteRate >= 0.10) {
-            percentRate = DanaPump.tempBasalPercent(absoluteRate, baseBasalRate.cU)
-        } else {
-            aapsLogger.debug(LTag.PUMP, "setTempBasalAbsolute: Requested basal < 0.10u/h. Setting 0u/h (doLowTemp || doHighTemp)")
-        }
-        percentRate = if (percentRate < 100) Round.ceilTo(percentRate.toDouble(), 10.0).toInt() else Round.floorTo(percentRate.toDouble(), 10.0).toInt()
-        if (percentRate > 500) // Special high temp 500/15min
-            percentRate = 500
-
-        if (percentRate == 100) doTempOff = true
-
-        if (doTempOff) {
-            // If temp in progress
-            if (danaPump.isTempBasalInProgress) {
-                aapsLogger.debug(LTag.PUMP, "setTempBasalAbsolute: Stopping temp basal (doTempOff)")
-                return cancelTempBasal(false)
-            }
-            aapsLogger.debug(LTag.PUMP, "setTempBasalAbsolute: doTempOff OK")
-            return pumpEnactResultProvider()
-                .success(true)
-                .enacted(false)
-                .percent(100)
-                .isPercent(true)
-                .isTempCancel(true)
-        }
-        if (doLowTemp || doHighTemp) {
-            // Check if some temp is already in progress
-            if (danaPump.isTempBasalInProgress) {
-                aapsLogger.debug(LTag.PUMP, "setTempBasalAbsolute: currently running")
-                // Correct basal already set ?
-                if (danaPump.tempBasalPercent == percentRate && danaPump.tempBasalRemainingMin > 4) {
-                    if (!enforceNew) {
-                        aapsLogger.debug(LTag.PUMP, "setTempBasalAbsolute: Correct temp basal already set (doLowTemp || doHighTemp)")
-                        return pumpEnactResultProvider()
-                            .success(true)
-                            .percent(percentRate)
-                            .enacted(false)
-                            .duration(danaPump.tempBasalRemainingMin)
-                            .isPercent(true)
-                            .isTempCancel(false)
-                    }
-                }
-            }
-            temporaryBasalStorage.add(PumpSync.PumpState.TemporaryBasal(dateUtil.now(), T.mins(durationInMinutes.toLong()).msecs(), percentRate.toDouble(), false, tbrType, 0L, 0L))
-            // Convert duration from minutes to hours
-            aapsLogger.debug(LTag.PUMP, "setTempBasalAbsolute: Setting temp basal $percentRate% for $durationInMinutes minutes (doLowTemp || doHighTemp)")
-            val result = if (percentRate == 0 && durationInMinutes > 30) {
-                setTempBasalPercent(percentRate, durationInMinutes, enforceNew, tbrType)
-            } else {
-                // use special APS temp basal call ... 100+/15min .... 100-/30min
-                setHighTempBasalPercent(percentRate)
-            }
-            if (!result.success) {
-                aapsLogger.error("setTempBasalAbsolute: Failed to set high temp basal")
-                return result
-            }
-            aapsLogger.debug(LTag.PUMP, "setTempBasalAbsolute: high temp basal set ok")
-            return result
-        }
-        // We should never end here
-        aapsLogger.error("setTempBasalAbsolute: Internal error")
-        return pumpEnactResultProvider()
-            .success(false)
-            .comment("Internal error")
-    }
-
-    override suspend fun setTempBasalPercent(percent: Int, durationInMinutes: Int, enforceNew: Boolean, tbrType: PumpSync.TemporaryBasalType): PumpEnactResult {
-        var percent = percent
-        val result = pumpEnactResultProvider()
-        if (percent < 0) {
-            result.isTempCancel = false
-            result.enacted = false
-            result.success = false
-            result.comment = rh.gs(app.aaps.core.ui.R.string.invalid_input)
-            aapsLogger.error("setTempBasalPercent: Invalid input")
-            return result
-        }
-        if (percent > pumpDescription.maxTempPercent) percent = pumpDescription.maxTempPercent
-        if (danaPump.isTempBasalInProgress && danaPump.tempBasalPercent == percent && danaPump.tempBasalRemainingMin > 4 && !enforceNew) {
-            result.enacted = false
-            result.success = true
-            result.isTempCancel = false
-            result.comment = rh.gs(app.aaps.core.ui.R.string.ok)
-            result.duration = danaPump.tempBasalRemainingMin
-            result.percent = danaPump.tempBasalPercent
-            result.isPercent = true
-            aapsLogger.debug(LTag.PUMP, "setTempBasalPercent: Correct value already set")
-            return result
-        }
-        temporaryBasalStorage.add(PumpSync.PumpState.TemporaryBasal(dateUtil.now(), T.mins(durationInMinutes.toLong()).msecs(), percent.toDouble(), false, tbrType, 0L, 0L))
-        val connectionOK: Boolean = if (durationInMinutes == 15 || durationInMinutes == 30) {
-            danaRSService?.tempBasalShortDuration(percent, durationInMinutes) == true
-        } else {
-            val durationInHours = max(durationInMinutes / 60, 1)
-            danaRSService?.tempBasal(percent, durationInHours) == true
-        }
-        if (connectionOK && danaPump.isTempBasalInProgress && danaPump.tempBasalPercent == percent) {
-            result.enacted = true
-            result.success = true
-            result.comment = rh.gs(app.aaps.core.ui.R.string.ok)
-            result.isTempCancel = false
-            result.duration = danaPump.tempBasalRemainingMin
-            result.percent = danaPump.tempBasalPercent
-            result.isPercent = true
-            aapsLogger.debug(LTag.PUMP, "setTempBasalPercent: OK")
-            return result
-        }
-        result.enacted = false
-        result.success = false
-        result.comment = rh.gs(app.aaps.core.ui.R.string.temp_basal_delivery_error)
-        aapsLogger.error("setTempBasalPercent: Failed to set temp basal. connectionOK: $connectionOK isTempBasalInProgress: ${danaPump.isTempBasalInProgress} tempBasalPercent: ${danaPump.tempBasalPercent}")
-        return result
-    }
-
-    private suspend fun setHighTempBasalPercent(percent: Int): PumpEnactResult {
-        val result = pumpEnactResultProvider()
-        val connectionOK = danaRSService?.highTempBasal(percent) == true
-        if (connectionOK && danaPump.isTempBasalInProgress && danaPump.tempBasalPercent == percent) {
-            result.enacted = true
-            result.success = true
-            result.comment = rh.gs(app.aaps.core.ui.R.string.ok)
-            result.isTempCancel = false
-            result.duration = danaPump.tempBasalRemainingMin
-            result.percent = danaPump.tempBasalPercent
-            result.isPercent = true
-            aapsLogger.debug(LTag.PUMP, "setHighTempBasalPercent: OK")
-            return result
-        }
-        result.enacted = false
-        result.success = false
-        result.comment = rh.gs(app.aaps.pump.dana.R.string.danar_valuenotsetproperly)
-        aapsLogger.error("setHighTempBasalPercent: Failed to set temp basal. connectionOK: $connectionOK isTempBasalInProgress: ${danaPump.isTempBasalInProgress} tempBasalPercent: ${danaPump.tempBasalPercent}")
-        return result
-    }
+    override suspend fun setTempBasalPercent(percent: Int, durationInMinutes: Int, enforceNew: Boolean, tbrType: PumpSync.TemporaryBasalType): PumpEnactResult =
+        tempBasalLogic.setTempBasalPercent(percent, durationInMinutes, enforceNew, tbrType)
 
     override suspend fun setExtendedBolus(insulin: Double, durationInMinutes: Int): PumpEnactResult {
         // Already constrained in IU (queue) and in cU (PumpWithConcentration boundary); no re-apply here.
@@ -561,24 +439,7 @@ class DanaRSPlugin(
         return result
     }
 
-    override suspend fun cancelTempBasal(enforceNew: Boolean): PumpEnactResult {
-        if (danaPump.isTempBasalInProgress) {
-            aapsLogger.debug(LTag.PUMP, "cancelRealTempBasal: Failed")
-            danaRSService?.tempBasalStop()
-            return pumpEnactResultProvider()
-                .success(!danaPump.isTempBasalInProgress)
-                .enacted(true)
-                .isTempCancel(true)
-                .comment(app.aaps.core.ui.R.string.canceling_tbr_failed)
-        } else {
-            aapsLogger.debug(LTag.PUMP, "cancelRealTempBasal: OK")
-            return pumpEnactResultProvider()
-                .success(true)
-                .enacted(false)
-                .isTempCancel(true)
-                .comment(app.aaps.core.ui.R.string.ok)
-        }
-    }
+    override suspend fun cancelTempBasal(enforceNew: Boolean): PumpEnactResult = tempBasalLogic.cancelTempBasal()
 
     override suspend fun cancelExtendedBolus(): PumpEnactResult {
         if (danaPump.isExtendedInProgress) {

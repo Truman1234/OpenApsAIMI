@@ -90,7 +90,7 @@ class IosDanaRsPlugin(
         .pluginName(DanaStrings.danarspump)
         .description(DanaStrings.description_pump_dana_rs)
         .composeContent { plugin -> (plugin as IosDanaRsPlugin).overviewContent() },
-    ownPreferences = DanaRsIosIntentKey.entries,
+    ownPreferences = DanaRsIosIntentKey.entries + DanaRsIosBooleanKey.entries,
     aapsLogger = aapsLogger,
     rh = rh,
     preferences = preferences,
@@ -113,6 +113,7 @@ class IosDanaRsPlugin(
         key = "danars_ios_settings",
         title = DanaStrings.danarspump,
         items = listOf(
+            DanaRsIosBooleanKey.AllowTempBasal,
             DanaRsIosIntentKey.PairPump.withCompose(
                 ComposeScreenContent { onBack -> PairWizard(onBack = onBack) }
             ),
