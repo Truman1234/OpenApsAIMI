@@ -4,6 +4,7 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.pump.PumpEnactResult
 import app.aaps.core.interfaces.pump.PumpSync
+import app.aaps.core.interfaces.pump.TemporaryBasalStorage
 import app.aaps.core.interfaces.queue.CommandQueue
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
@@ -12,9 +13,12 @@ import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.dana.DanaPump
 import app.aaps.pump.danars.comm.DanaRSMessageHashTable
+import app.aaps.pump.danars.comm.DanaRSPacketAPSBasalSetTemporaryBasal
 import app.aaps.pump.danars.comm.DanaRSPacketAPSHistoryEvents
 import app.aaps.pump.danars.comm.DanaRSPacketBasalGetBasalRate
 import app.aaps.pump.danars.comm.DanaRSPacketBasalGetProfileNumber
+import app.aaps.pump.danars.comm.DanaRSPacketBasalSetCancelTemporaryBasal
+import app.aaps.pump.danars.comm.DanaRSPacketBasalSetTemporaryBasal
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGet24CIRCFArray
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGetBolusOption
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGetCIRCFArray
@@ -32,6 +36,8 @@ import app.aaps.pump.danars.comm.DanaRSPacketOptionSetPumpUTCAndTimeZone
 import app.aaps.pump.danars.comm.DanaRSPacketOptionSetUserOption
 import app.aaps.pump.danars.encryption.BleEncryption
 import app.aaps.pump.danars.services.DanaRsStatusReader
+import app.aaps.pump.danars.services.DanaRsTempBasalCommands
+import app.aaps.pump.danars.services.DanaRsTempBasalLogic
 import app.aaps.pump.danars.session.DanaRsSession
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -84,7 +90,12 @@ class IosDanaRsDriverHost(
     danaRSPacketOptionSetPumpTime: () -> DanaRSPacketOptionSetPumpTime,
     danaRSPacketOptionSetPumpUTCAndTimeZone: () -> DanaRSPacketOptionSetPumpUTCAndTimeZone,
     danaRSPacketOptionSetUserOption: () -> DanaRSPacketOptionSetUserOption,
-    danaRSPacketAPSHistoryEvents: () -> DanaRSPacketAPSHistoryEvents
+    danaRSPacketAPSHistoryEvents: () -> DanaRSPacketAPSHistoryEvents,
+    // For the shared temp basal commands
+    temporaryBasalStorage: TemporaryBasalStorage,
+    danaRSPacketBasalSetTemporaryBasal: () -> DanaRSPacketBasalSetTemporaryBasal,
+    danaRSPacketAPSBasalSetTemporaryBasal: () -> DanaRSPacketAPSBasalSetTemporaryBasal,
+    danaRSPacketBasalSetCancelTemporaryBasal: () -> DanaRSPacketBasalSetCancelTemporaryBasal
 ) {
 
     /** Own scope, cancelled in [shutdown] like `IosMedtrumDriverHost`'s. */
@@ -154,6 +165,34 @@ class IosDanaRsDriverHost(
                 ),
                 // No history browser on iOS yet, and no iOS store for its records
                 historyPackets = null
+            )
+        },
+        tempBasal = { link, reader, pump ->
+            val commands = DanaRsTempBasalCommands(
+                aapsLogger = aapsLogger,
+                rxBus = rxBus,
+                rh = rh,
+                danaPump = danaPump,
+                pumpSync = pumpSync(),
+                link = link,
+                statusReader = reader,
+                packets = DanaRsTempBasalCommands.Packets(
+                    generalInitialScreenInformation = danaRSPacketGeneralInitialScreenInformation,
+                    basalSetTemporaryBasal = danaRSPacketBasalSetTemporaryBasal,
+                    apsBasalSetTemporaryBasal = danaRSPacketAPSBasalSetTemporaryBasal,
+                    basalSetCancelTemporaryBasal = danaRSPacketBasalSetCancelTemporaryBasal
+                )
+            )
+            DanaRsTempBasalLogic(
+                aapsLogger = aapsLogger,
+                rh = rh,
+                dateUtil = dateUtil,
+                danaPump = danaPump,
+                temporaryBasalStorage = temporaryBasalStorage,
+                pumpEnactResultProvider = pumpEnactResultProvider,
+                pumpDescription = { pump.pumpDescription },
+                baseBasalRate = { pump.baseBasalRate.cU },
+                driver = { commands }
             )
         },
         scope = scope
