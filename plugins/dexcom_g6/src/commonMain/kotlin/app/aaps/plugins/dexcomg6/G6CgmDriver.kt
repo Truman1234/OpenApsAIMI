@@ -111,6 +111,14 @@ class G6CgmDriver(
     /** True after a pending connect timed out, so the next try scans instead. */
     private var scanNext = false
 
+    /**
+     * The phone time by which the driver should have logged its next step. Every step pushes it
+     * out by [STEP_ALLOW_MS]; a long wait (pending connect, pause) pushes it out by that wait too.
+     * 0 while the driver is not running. See [stalledSinceMs].
+     */
+    @Volatile
+    private var watchDeadlineMs = 0L
+
     /** The snapshot from the last finished cycle, including a failed one. */
     var lastSnapshot: G6StatusSnapshot? = null
         private set
@@ -237,6 +245,15 @@ class G6CgmDriver(
      * only before the worker is started.
      */
     fun run(listener: G6ReadingListener = object : G6ReadingListener {}) {
+        try {
+            runLoop(listener)
+        } finally {
+            watchDeadlineMs = 0L
+        }
+    }
+
+    private fun runLoop(listener: G6ReadingListener) {
+        watch()
         var attempt = 0
         var nextDelaySeconds = 0
         while (!stopRequested) {
@@ -269,6 +286,20 @@ class G6CgmDriver(
         }
     }
 
+    /**
+     * When the driver thread has gone past its own deadline, the time it did so; null while it is
+     * on time or not running. Every wait in the driver and the radio has its own timeout, so a
+     * driver past this deadline is stuck: the plugin's watchdog then stops and restarts it.
+     */
+    fun stalledSinceMs(now: Long = nowMs()): Long? {
+        val deadline = watchDeadlineMs
+        return if (deadline != 0L && now > deadline) deadline else null
+    }
+
+    private fun watch(waitMs: Long = 0L) {
+        watchDeadlineMs = nowMs() + waitMs + STEP_ALLOW_MS
+    }
+
     fun stop() {
         stopRequested = true
         scanner.stopScan()
@@ -290,6 +321,8 @@ class G6CgmDriver(
         val timeoutMs = startDelaySeconds * 1000L + PENDING_CONNECT_WINDOW_MS
         val result = try {
             runConnected(identity, peripheralId, listener) {
+                // The "connecting" line just before this reset the deadline to one step; this wait is longer.
+                watch(timeoutMs)
                 if (!gatt.connectPending(peripheralId, startDelaySeconds, timeoutMs)) throw PendingConnectTimeout()
             }
         } catch (_: PendingConnectTimeout) {
@@ -562,6 +595,7 @@ class G6CgmDriver(
         if (current == null || candidate > current) candidate else current
 
     private fun publish(turn: G6Turn, listener: G6ReadingListener) {
+        if (watchDeadlineMs != 0L) watch()
         listener.onStatus(turn.snapshot)
         if (!echoToPlatform) return
         for (event in turn.events) {
@@ -627,6 +661,7 @@ class G6CgmDriver(
      * late. The slices are still counted, so a clock that does not move (a test) also ends.
      */
     private fun pause(ms: Long): Boolean {
+        watch(ms)
         val deadline = nowMs() + ms
         power.wakeAt(deadline)
         try {
@@ -646,6 +681,7 @@ class G6CgmDriver(
     }
 
     private fun note(level: String, marker: String, summary: String) {
+        if (watchDeadlineMs != 0L) watch()
         val outcome = if (level == "INFO") "OK" else "FAIL"
         val text = "$marker: $outcome $summary"
         log.add(nowMs(), level, text)
@@ -684,6 +720,12 @@ class G6CgmDriver(
         const val LISTEN_IDLE_MS: Long = 20_000L
 
         private const val PAUSE_SLICE_MS: Long = 1_000L
+
+        /**
+         * The longest one step may take between two log lines: the iOS pairing window (60 s),
+         * then one radio operation (8 s) or a scan (30 s), with room to spare.
+         */
+        const val STEP_ALLOW_MS: Long = 3L * 60L * 1000L
     }
 }
 
