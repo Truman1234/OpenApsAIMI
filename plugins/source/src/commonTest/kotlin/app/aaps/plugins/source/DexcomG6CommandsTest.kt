@@ -66,6 +66,25 @@ class DexcomG6CommandsTest {
     }
 
     @Test
+    fun aStartAnsweredEndOfLifeIsAcceptedWhenTheNextLinkReadsASession() {
+        val endOfLife = G6CommandAnswer(G6CommandKind.START, accepted = false, answer = "TRANSMITTER_END_OF_LIFE")
+        // The same link: its snapshot carries the answer and the session from before the start.
+        val sameLink = snap(hasSession = false, transmitter = 100L).copy(lastCommand = endOfLife)
+        assertEquals(endOfLife, DexcomG6Commands.confirmedAnswer(endOfLife, sameLink))
+        // A new link that has not read the time yet says nothing.
+        assertEquals(endOfLife, DexcomG6Commands.confirmedAnswer(endOfLife, snap(phase = G6SessionPhase.WAITING_FOR_AUTH)))
+        // The next link reads no session: the start really did not take.
+        assertEquals(endOfLife, DexcomG6Commands.confirmedAnswer(endOfLife, snap(hasSession = false, transmitter = 400L)))
+        // The next link reads a running session: the start took, the code stays.
+        val confirmed = DexcomG6Commands.confirmedAnswer(endOfLife, snap(hasSession = true, transmitter = 400L))
+        assertEquals(endOfLife.copy(accepted = true), confirmed)
+
+        val stop = G6CommandAnswer(G6CommandKind.STOP, accepted = false, answer = "NO_SESSION")
+        assertEquals(stop, DexcomG6Commands.confirmedAnswer(stop, snap(hasSession = true, transmitter = 400L)))
+        assertNull(DexcomG6Commands.confirmedAnswer(null, snap(hasSession = true, transmitter = 400L)))
+    }
+
+    @Test
     fun withoutTheClockOrInListenOnlyNothingCanBeSent() {
         val noClock = ui(sessionUp = true, clockKnown = false)
         assertTrue(noClock.available)

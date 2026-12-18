@@ -3,6 +3,7 @@ package app.aaps.plugins.source
 import app.aaps.plugins.dexcomg6.G6CommandAnswer
 import app.aaps.plugins.dexcomg6.G6CommandKind
 import app.aaps.plugins.dexcomg6.G6SensorCode
+import app.aaps.plugins.dexcomg6.G6StatusSnapshot
 
 /**
  * What the start, stop, and calibration buttons of the G6 screen may do now.
@@ -36,6 +37,20 @@ object DexcomG6Commands {
         if (trimmed.isEmpty()) return G6SensorCode.NONE
         if (trimmed.length != 4 || trimmed.any { !it.isDigit() }) return null
         return G6SensorCode.parse(trimmed)
+    }
+
+    /**
+     * The answer to show, after [snapshot] came in.
+     *
+     * Some G6 transmitters answer a start with `TRANSMITTER_END_OF_LIFE` and still start the
+     * session (see `G6SessionMachine`). So the start answer is not the last word: when a later
+     * link reads a running session, a refused start is shown as accepted, with its code kept.
+     * A later link is one whose snapshot has a transmitter time and no command answer of its own.
+     */
+    fun confirmedAnswer(lastAnswer: G6CommandAnswer?, snapshot: G6StatusSnapshot): G6CommandAnswer? {
+        if (lastAnswer == null || lastAnswer.kind != G6CommandKind.START || lastAnswer.accepted) return lastAnswer
+        val laterLink = snapshot.lastCommand == null && snapshot.transmitterTimeDexSeconds != null
+        return if (laterLink && snapshot.hasSensorSession) lastAnswer.copy(accepted = true) else lastAnswer
     }
 
     /**
