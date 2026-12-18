@@ -2,6 +2,7 @@ package app.aaps.pump.danars
 
 import app.aaps.core.interfaces.pump.BolusProgressData
 import app.aaps.pump.dana.DanaPump
+import app.aaps.pump.dana.DanaStrings
 import app.aaps.pump.danars.comm.DanaRSPacket
 import app.aaps.shared.tests.TestBaseWithProfile
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,8 @@ open class DanaRSTestBase : TestBaseWithProfile() {
     @BeforeEach
     fun prepare() {
         whenever(rh.gs(ArgumentMatchers.anyInt())).thenReturn("AnyString")
+        // The shared temp basal code reads this text when the pump did not take a temp basal
+        whenever(rh.gs(DanaStrings.danar_valuenotsetproperly)).thenReturn("Value not set properly")
     }
 
     fun createArray(length: Int, fillWith: Byte): ByteArray {

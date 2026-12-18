@@ -70,7 +70,7 @@ class DanaRsTempBasalLogicTest : DanaRSTestBase() {
     }
 
     @Test
-    fun aHighRateUsesTheApsCommandWithTheRoundedPercent() = runBlocking {
+    fun aHighRateUsesTheApsCommandWithTheRoundedPercent() = runBlocking<Unit> {
         // 1.55 U/h on a 1.0 U/h base is 155 %, rounded down to 150 %
         val result = logic.setTempBasalAbsolute(1.55, 30, enforceNew = false, tbrType = PumpSync.TemporaryBasalType.NORMAL)
 
@@ -81,7 +81,7 @@ class DanaRsTempBasalLogicTest : DanaRSTestBase() {
     }
 
     @Test
-    fun aLowRateIsRoundedUp() = runBlocking {
+    fun aLowRateIsRoundedUp() = runBlocking<Unit> {
         // 0.43 U/h is 43 %, rounded up to the next 10 %: 50 %
         logic.setTempBasalAbsolute(0.43, 30, enforceNew = false, tbrType = PumpSync.TemporaryBasalType.NORMAL)
 
@@ -89,14 +89,14 @@ class DanaRsTempBasalLogicTest : DanaRSTestBase() {
     }
 
     @Test
-    fun aLongZeroTempUsesTheHourCommand() = runBlocking {
+    fun aLongZeroTempUsesTheHourCommand() = runBlocking<Unit> {
         logic.setTempBasalAbsolute(0.0, 120, enforceNew = false, tbrType = PumpSync.TemporaryBasalType.NORMAL)
 
         assertThat(commands).containsExactly("tempBasal 0 2h")
     }
 
     @Test
-    fun theSameTempBasalIsNotSentAgain() = runBlocking {
+    fun theSameTempBasalIsNotSentAgain() = runBlocking<Unit> {
         danaPump.fromTemporaryBasal(tbr(150, T.mins(15).msecs()))
 
         val result = logic.setTempBasalAbsolute(1.5, 30, enforceNew = false, tbrType = PumpSync.TemporaryBasalType.NORMAL)
@@ -107,7 +107,7 @@ class DanaRsTempBasalLogicTest : DanaRSTestBase() {
     }
 
     @Test
-    fun theBaseRateCancelsARunningTempBasal() = runBlocking {
+    fun theBaseRateCancelsARunningTempBasal() = runBlocking<Unit> {
         danaPump.fromTemporaryBasal(tbr(150, T.mins(15).msecs()))
 
         val result = logic.setTempBasalAbsolute(1.0, 30, enforceNew = false, tbrType = PumpSync.TemporaryBasalType.NORMAL)
@@ -118,21 +118,21 @@ class DanaRsTempBasalLogicTest : DanaRSTestBase() {
     }
 
     @Test
-    fun aPercentOf30MinutesUsesTheShortCommand() = runBlocking {
+    fun aPercentOf30MinutesUsesTheShortCommand() = runBlocking<Unit> {
         logic.setTempBasalPercent(80, 30, enforceNew = false, tbrType = PumpSync.TemporaryBasalType.NORMAL)
 
         assertThat(commands).containsExactly("tempBasalShortDuration 80 30min")
     }
 
     @Test
-    fun aPercentAboveThePumpLimitIsCut() = runBlocking {
+    fun aPercentAboveThePumpLimitIsCut() = runBlocking<Unit> {
         logic.setTempBasalPercent(900, 60, enforceNew = false, tbrType = PumpSync.TemporaryBasalType.NORMAL)
 
         assertThat(commands).containsExactly("tempBasal 500 1h")
     }
 
     @Test
-    fun aCommandThePumpDidNotTakeFails() = runBlocking {
+    fun aCommandThePumpDidNotTakeFails() = runBlocking<Unit> {
         pumpAnswers = false
 
         val result = logic.setTempBasalAbsolute(2.0, 30, enforceNew = false, tbrType = PumpSync.TemporaryBasalType.NORMAL)
@@ -142,7 +142,7 @@ class DanaRsTempBasalLogicTest : DanaRSTestBase() {
     }
 
     @Test
-    fun noConnectionFailsWithoutACommand() = runBlocking {
+    fun noConnectionFailsWithoutACommand() = runBlocking<Unit> {
         val noDriver = DanaRsTempBasalLogic(
             aapsLogger = aapsLogger,
             rh = rh,
