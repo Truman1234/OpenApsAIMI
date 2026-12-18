@@ -286,6 +286,16 @@ class BleSession(
     private var linkId: String? = null
     private var connected = false
     private var scanning = false
+
+    /**
+     * True when a caller asked for a scan and has not stopped it, also while the radio is not on.
+     *
+     * CoreBluetooth reports `Unknown` until `centralManagerDidUpdateState` has run, and that comes a
+     * moment after the manager is made. A pairing screen that builds the transport and scans at once
+     * asks too early. The scan is then started when the radio says `PoweredOn`, so the screen does
+     * not stay empty. The same happens when Bluetooth is switched off during a scan and on again.
+     */
+    private var scanWanted = false
     private var ignoreNextDisconnect = false
     private val names = mutableMapOf<String, String>()
     private val services = mutableListOf<BleGattService>()
@@ -334,8 +344,10 @@ class BleSession(
     }
 
     fun startScan() {
+        scanWanted = true
         val state = central.adapterState()
         if (state != BleAdapterState.PoweredOn) {
+            // Kept as wanted: [onAdapter] starts it once the radio is on.
             recorded += BleFailure.AdapterNotReady(state)
             return
         }
@@ -344,6 +356,7 @@ class BleSession(
     }
 
     fun stopScan() {
+        scanWanted = false
         scanning = false
         central.stopScan()
     }
@@ -486,8 +499,17 @@ class BleSession(
     }
 
     private fun onAdapter(state: BleAdapterState) {
-        if (scanning && state != BleAdapterState.PoweredOn) {
-            recorded += BleFailure.AdapterNotReady(state)
+        if (state != BleAdapterState.PoweredOn) {
+            if (scanning) {
+                // CoreBluetooth ends the scan when the radio goes off. It stays wanted.
+                scanning = false
+                recorded += BleFailure.AdapterNotReady(state)
+            }
+            return
+        }
+        if (scanWanted && !scanning) {
+            scanning = true
+            central.startScan()
         }
     }
 

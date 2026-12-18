@@ -76,6 +76,57 @@ class BleSessionTest {
     }
 
     @Test
+    fun `a scan asked for before the radio is ready starts when it is powered on`() {
+        val harness = harness(state = BleAdapterState.Unknown)
+        val seen = harness.collectScans()
+        harness.session.startScan()
+        assertTrue(harness.central.calls.isEmpty())
+        harness.central.state = BleAdapterState.PoweredOn
+        harness.session.onEvent(BleCentralEvent.AdapterState(BleAdapterState.PoweredOn))
+        assertEquals(listOf("startScan"), harness.central.calls)
+        harness.session.onEvent(BleCentralEvent.ScanResult("Dana", "AA", null))
+        assertEquals(1, seen.size)
+        seen.job.cancel()
+    }
+
+    @Test
+    fun `a scan stopped before the radio is ready does not start later`() {
+        val harness = harness(state = BleAdapterState.Unknown)
+        harness.session.startScan()
+        harness.session.stopScan()
+        harness.central.state = BleAdapterState.PoweredOn
+        harness.session.onEvent(BleCentralEvent.AdapterState(BleAdapterState.PoweredOn))
+        assertEquals(listOf("stopScan"), harness.central.calls)
+    }
+
+    @Test
+    fun `a powered on event without a wanted scan starts nothing`() {
+        val harness = harness(state = BleAdapterState.Unknown)
+        harness.central.state = BleAdapterState.PoweredOn
+        harness.session.onEvent(BleCentralEvent.AdapterState(BleAdapterState.PoweredOn))
+        assertTrue(harness.central.calls.isEmpty())
+    }
+
+    @Test
+    fun `a running scan is started once only when powered on is reported again`() {
+        val harness = harness()
+        harness.session.startScan()
+        harness.session.onEvent(BleCentralEvent.AdapterState(BleAdapterState.PoweredOn))
+        assertEquals(listOf("startScan"), harness.central.calls)
+    }
+
+    @Test
+    fun `a scan that the radio dropped starts again when the radio is back`() {
+        val harness = harness()
+        harness.session.startScan()
+        harness.central.state = BleAdapterState.PoweredOff
+        harness.session.onEvent(BleCentralEvent.AdapterState(BleAdapterState.PoweredOff))
+        harness.central.state = BleAdapterState.PoweredOn
+        harness.session.onEvent(BleCentralEvent.AdapterState(BleAdapterState.PoweredOn))
+        assertEquals(listOf("startScan", "startScan"), harness.central.calls)
+    }
+
+    @Test
     fun `connect while powered off returns false and stays silent`() {
         val harness = harness(state = BleAdapterState.Unauthorized)
         assertFalse(harness.session.connect("AA"))
