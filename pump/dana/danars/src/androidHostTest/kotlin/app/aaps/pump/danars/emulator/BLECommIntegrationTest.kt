@@ -713,8 +713,7 @@ class BLECommIntegrationTest : TestBase() {
         assertThat(danaPump.hwModel).isEqualTo(7)
         assertThat(danaPump.usingUTC).isTrue()
 
-        val packet = DanaRSPacketOptionGetPumpUTCAndTimeZone(aapsLogger, dateUtil)
-        packet.danaPump = danaPump  // field injection
+        val packet = DanaRSPacketOptionGetPumpUTCAndTimeZone(aapsLogger, dateUtil, danaPump)
         bleComm.sendMessage(packet)
 
         assertThat(packet.isReceived).isTrue()

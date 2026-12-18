@@ -1,18 +1,37 @@
 package app.aaps.pump.danars.ios
 
 import app.aaps.core.interfaces.logging.AAPSLogger
+import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.pump.PumpEnactResult
+import app.aaps.core.interfaces.pump.PumpSync
+import app.aaps.core.interfaces.queue.CommandQueue
+import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
+import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.dana.DanaPump
 import app.aaps.pump.danars.comm.DanaRSMessageHashTable
+import app.aaps.pump.danars.comm.DanaRSPacketAPSHistoryEvents
 import app.aaps.pump.danars.comm.DanaRSPacketBasalGetBasalRate
+import app.aaps.pump.danars.comm.DanaRSPacketBasalGetProfileNumber
+import app.aaps.pump.danars.comm.DanaRSPacketBolusGet24CIRCFArray
+import app.aaps.pump.danars.comm.DanaRSPacketBolusGetBolusOption
+import app.aaps.pump.danars.comm.DanaRSPacketBolusGetCIRCFArray
+import app.aaps.pump.danars.comm.DanaRSPacketBolusGetCalculationInformation
+import app.aaps.pump.danars.comm.DanaRSPacketBolusGetStepBolusInformation
 import app.aaps.pump.danars.comm.DanaRSPacketEtcKeepConnection
 import app.aaps.pump.danars.comm.DanaRSPacketGeneralGetPumpCheck
 import app.aaps.pump.danars.comm.DanaRSPacketGeneralGetShippingInformation
 import app.aaps.pump.danars.comm.DanaRSPacketGeneralInitialScreenInformation
+import app.aaps.pump.danars.comm.DanaRSPacketOptionGetPumpTime
+import app.aaps.pump.danars.comm.DanaRSPacketOptionGetPumpUTCAndTimeZone
+import app.aaps.pump.danars.comm.DanaRSPacketOptionGetUserOption
+import app.aaps.pump.danars.comm.DanaRSPacketOptionSetPumpTime
+import app.aaps.pump.danars.comm.DanaRSPacketOptionSetPumpUTCAndTimeZone
+import app.aaps.pump.danars.comm.DanaRSPacketOptionSetUserOption
 import app.aaps.pump.danars.encryption.BleEncryption
+import app.aaps.pump.danars.services.DanaRsStatusReader
 import app.aaps.pump.danars.session.DanaRsSession
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -45,7 +64,27 @@ class IosDanaRsDriverHost(
     danaRSPacketGeneralGetShippingInformation: () -> DanaRSPacketGeneralGetShippingInformation,
     danaRSPacketGeneralGetPumpCheck: () -> DanaRSPacketGeneralGetPumpCheck,
     danaRSPacketBasalGetBasalRate: () -> DanaRSPacketBasalGetBasalRate,
-    danaRSPacketGeneralInitialScreenInformation: () -> DanaRSPacketGeneralInitialScreenInformation
+    danaRSPacketGeneralInitialScreenInformation: () -> DanaRSPacketGeneralInitialScreenInformation,
+    // For the shared status reader. Providers, so building this host builds none of them: the command
+    // queue, PumpSync and the UI need the active pump, and this host is part of the pump plugin.
+    rh: TextResolver,
+    notificationManager: NotificationManager,
+    pumpSync: () -> PumpSync,
+    commandQueue: () -> CommandQueue,
+    uiInteraction: () -> UiInteraction,
+    danaRSPacketBasalGetProfileNumber: () -> DanaRSPacketBasalGetProfileNumber,
+    danaRSPacketBolusGetBolusOption: () -> DanaRSPacketBolusGetBolusOption,
+    danaRSPacketBolusGetCalculationInformation: () -> DanaRSPacketBolusGetCalculationInformation,
+    danaRSPacketBolusGet24CIRCFArray: () -> DanaRSPacketBolusGet24CIRCFArray,
+    danaRSPacketBolusGetCIRCFArray: () -> DanaRSPacketBolusGetCIRCFArray,
+    danaRSPacketOptionGetUserOption: () -> DanaRSPacketOptionGetUserOption,
+    danaRSPacketBolusGetStepBolusInformation: () -> DanaRSPacketBolusGetStepBolusInformation,
+    danaRSPacketOptionGetPumpTime: () -> DanaRSPacketOptionGetPumpTime,
+    danaRSPacketOptionGetPumpUTCAndTimeZone: () -> DanaRSPacketOptionGetPumpUTCAndTimeZone,
+    danaRSPacketOptionSetPumpTime: () -> DanaRSPacketOptionSetPumpTime,
+    danaRSPacketOptionSetPumpUTCAndTimeZone: () -> DanaRSPacketOptionSetPumpUTCAndTimeZone,
+    danaRSPacketOptionSetUserOption: () -> DanaRSPacketOptionSetUserOption,
+    danaRSPacketAPSHistoryEvents: () -> DanaRSPacketAPSHistoryEvents
 ) {
 
     /** Own scope, cancelled in [shutdown] like `IosMedtrumDriverHost`'s. */
@@ -65,7 +104,7 @@ class IosDanaRsDriverHost(
             bleEncryption = bleEncryption,
             dateUtil = dateUtil,
             preferences = preferences,
-            bleTransport = createIosDanaRsBleTransport(),
+            bleTransport = createIosDanaRsBleTransport(aapsLogger),
             host = host,
             findMessage = danaRSMessageHashTable::findMessage,
             scope = scope,
@@ -78,13 +117,45 @@ class IosDanaRsDriverHost(
         danaPump = danaPump,
         session = session,
         preferences = preferences,
-        dateUtil = dateUtil,
         pumpEnactResultProvider = pumpEnactResultProvider,
-        danaRSPacketEtcKeepConnection = danaRSPacketEtcKeepConnection,
-        danaRSPacketGeneralGetShippingInformation = danaRSPacketGeneralGetShippingInformation,
-        danaRSPacketGeneralGetPumpCheck = danaRSPacketGeneralGetPumpCheck,
-        danaRSPacketBasalGetBasalRate = danaRSPacketBasalGetBasalRate,
-        danaRSPacketGeneralInitialScreenInformation = danaRSPacketGeneralInitialScreenInformation,
+        statusReader = { link, pump ->
+            DanaRsStatusReader(
+                aapsLogger = aapsLogger,
+                rxBus = rxBus,
+                rh = rh,
+                dateUtil = dateUtil,
+                danaPump = danaPump,
+                pumpSync = pumpSync(),
+                commandQueue = commandQueue(),
+                uiInteraction = uiInteraction(),
+                notificationManager = notificationManager,
+                pumpEnactResultProvider = pumpEnactResultProvider,
+                link = link,
+                pump = pump,
+                packets = DanaRsStatusReader.Packets(
+                    etcKeepConnection = danaRSPacketEtcKeepConnection,
+                    generalGetShippingInformation = danaRSPacketGeneralGetShippingInformation,
+                    generalGetPumpCheck = danaRSPacketGeneralGetPumpCheck,
+                    basalGetProfileNumber = danaRSPacketBasalGetProfileNumber,
+                    bolusGetBolusOption = danaRSPacketBolusGetBolusOption,
+                    basalGetBasalRate = danaRSPacketBasalGetBasalRate,
+                    bolusGetCalculationInformation = danaRSPacketBolusGetCalculationInformation,
+                    bolusGet24CIRCFArray = danaRSPacketBolusGet24CIRCFArray,
+                    bolusGetCIRCFArray = danaRSPacketBolusGetCIRCFArray,
+                    optionGetUserOption = danaRSPacketOptionGetUserOption,
+                    generalInitialScreenInformation = danaRSPacketGeneralInitialScreenInformation,
+                    bolusGetStepBolusInformation = danaRSPacketBolusGetStepBolusInformation,
+                    optionGetPumpTime = danaRSPacketOptionGetPumpTime,
+                    optionGetPumpUTCAndTimeZone = danaRSPacketOptionGetPumpUTCAndTimeZone,
+                    optionSetPumpTime = danaRSPacketOptionSetPumpTime,
+                    optionSetPumpUTCAndTimeZone = danaRSPacketOptionSetPumpUTCAndTimeZone,
+                    optionSetUserOption = danaRSPacketOptionSetUserOption,
+                    apsHistoryEvents = danaRSPacketAPSHistoryEvents
+                ),
+                // No history browser on iOS yet, and no iOS store for its records
+                historyPackets = null
+            )
+        },
         scope = scope
     )
 

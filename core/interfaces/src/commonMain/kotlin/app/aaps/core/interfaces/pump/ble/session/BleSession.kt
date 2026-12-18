@@ -274,10 +274,20 @@ class BleSession(
      * is `lastNow + budget` on that synthetic clock. An iOS transport that sets a timeout passes the
      * wall clock and calls [poll] with the same clock.
      */
-    private val clock: (() -> Long)? = null
+    private val clock: (() -> Long)? = null,
+    /**
+     * Told about every failure as it is recorded, so the driver can write it to its log. [failures]
+     * alone is read by nobody while the app runs: a refused connect or a failed scan left no trace.
+     */
+    private val onFailure: ((BleFailure) -> Unit)? = null
 ) {
     private val recorded = mutableListOf<BleFailure>()
     val failures: List<BleFailure> get() = recorded
+
+    private fun record(failure: BleFailure) {
+        recorded += failure
+        onFailure?.invoke(failure)
+    }
 
     private val _scanned = MutableSharedFlow<ScannedDevice>(extraBufferCapacity = 64)
     val scannedDevices: SharedFlow<ScannedDevice> = _scanned
@@ -325,7 +335,7 @@ class BleSession(
 
     fun enable() {
         val state = central.adapterState()
-        if (state != BleAdapterState.PoweredOn) recorded += BleFailure.AdapterNotReady(state)
+        if (state != BleAdapterState.PoweredOn) record(BleFailure.AdapterNotReady(state))
     }
 
     fun deviceName(id: String): String? = names[id] ?: central.cachedName(id)
@@ -335,12 +345,12 @@ class BleSession(
     fun isBonded(id: String): Boolean = false
 
     fun createBond(id: String): Boolean {
-        recorded += BleFailure.BondUnsupported
+        record(BleFailure.BondUnsupported)
         return false
     }
 
     fun removeBond(id: String) {
-        recorded += BleFailure.BondUnsupported
+        record(BleFailure.BondUnsupported)
     }
 
     fun startScan() {
@@ -348,7 +358,7 @@ class BleSession(
         val state = central.adapterState()
         if (state != BleAdapterState.PoweredOn) {
             // Kept as wanted: [onAdapter] starts it once the radio is on.
-            recorded += BleFailure.AdapterNotReady(state)
+            record(BleFailure.AdapterNotReady(state))
             return
         }
         scanning = true
@@ -364,11 +374,11 @@ class BleSession(
     fun connect(id: String): Boolean {
         val state = central.adapterState()
         if (state != BleAdapterState.PoweredOn) {
-            recorded += BleFailure.AdapterNotReady(state)
+            record(BleFailure.AdapterNotReady(state))
             return false
         }
         if (!central.connect(id)) {
-            recorded += BleFailure.CentralRejected("connect", id)
+            record(BleFailure.CentralRejected("connect", id))
             return false
         }
         linkId = id
@@ -403,7 +413,7 @@ class BleSession(
     fun discoverServices() {
         val id = linkId
         if (id == null || !connected) {
-            recorded += BleFailure.NotConnected
+            record(BleFailure.NotConnected)
             return
         }
         central.discoverServices(id)
@@ -427,7 +437,7 @@ class BleSession(
         val indicate = BleCharProperty.Notify !in characteristic.properties &&
             BleCharProperty.Indicate in characteristic.properties
         if (!central.enableNotify(id, characteristic.uuid, indicate)) {
-            recorded += BleFailure.CentralRejected("notify", characteristic.uuid)
+            record(BleFailure.CentralRejected("notify", characteristic.uuid))
             return
         }
         arm("descriptor")
@@ -437,12 +447,12 @@ class BleSession(
         val id = linkId
         val characteristic = writeChar
         if (id == null || !connected || characteristic == null) {
-            recorded += BleFailure.NotConnected
+            record(BleFailure.NotConnected)
             return
         }
         val withResponse = writeWithResponse(profile.writeMode, characteristic.properties)
         if (!central.write(id, characteristic.uuid, data, withResponse)) {
-            recorded += BleFailure.CentralRejected("write", characteristic.uuid)
+            record(BleFailure.CentralRejected("write", characteristic.uuid))
             return
         }
         if (withResponse) {
@@ -465,8 +475,8 @@ class BleSession(
         when (event) {
             is BleCentralEvent.AdapterState -> onAdapter(event.state)
             is BleCentralEvent.ScanResult -> onScan(event)
-            is BleCentralEvent.ScanFailed -> recorded += BleFailure.CentralRejected("scan", event.message)
-            is BleCentralEvent.OperationFailed -> recorded += BleFailure.CentralRejected(event.operation, event.message)
+            is BleCentralEvent.ScanFailed -> record(BleFailure.CentralRejected("scan", event.message))
+            is BleCentralEvent.OperationFailed -> record(BleFailure.CentralRejected(event.operation, event.message))
             is BleCentralEvent.Link -> onLink(event)
             is BleCentralEvent.Services -> onServices(event)
             is BleCentralEvent.Characteristics -> onCharacteristics(event)
@@ -484,7 +494,7 @@ class BleSession(
         if (nowMs < due) return
         val operation = deadlineOp ?: return
         clearDeadline()
-        recorded += BleFailure.Timeout(operation)
+        record(BleFailure.Timeout(operation))
         when (operation) {
             "connect" -> {
                 connected = false
@@ -503,7 +513,7 @@ class BleSession(
             if (scanning) {
                 // CoreBluetooth ends the scan when the radio goes off. It stays wanted.
                 scanning = false
-                recorded += BleFailure.AdapterNotReady(state)
+                record(BleFailure.AdapterNotReady(state))
             }
             return
         }
@@ -520,7 +530,7 @@ class BleSession(
         val emitted = _scanned.tryEmit(
             ScannedDevice(name = name, address = event.id, scanRecordBytes = event.advertisementBytes?.copyOf())
         )
-        if (!emitted) recorded += BleFailure.ScanBufferFull
+        if (!emitted) record(BleFailure.ScanBufferFull)
     }
 
     private fun onLink(event: BleCentralEvent.Link) {
@@ -532,7 +542,7 @@ class BleSession(
             ignoreNextDisconnect = false
             return
         }
-        bleStackFailure("link", event.status, null)?.let { recorded += it }
+        bleStackFailure("link", event.status, null)?.let { record(it) }
         if (event.connected) {
             connected = true
             clearDeadline()
@@ -548,7 +558,7 @@ class BleSession(
         if (event.id != linkId) return
         val failure = bleStackFailure("discover", event.status, null)
         if (failure != null) {
-            recorded += failure
+            record(failure)
             clearDeadline()
             pendingCharacteristicServices = null
             listener?.onServicesDiscovered(false)
@@ -572,7 +582,7 @@ class BleSession(
         if (event.id != linkId) return
         val failure = bleStackFailure("characteristics", event.status, null)
         if (failure != null) {
-            recorded += failure
+            record(failure)
             pendingCharacteristicServices = null
             clearDeadline()
             listener?.onServicesDiscovered(false)
@@ -596,14 +606,14 @@ class BleSession(
 
     private fun onWritten(event: BleCentralEvent.Written) {
         if (event.id != linkId) return
-        bleStackFailure("write", event.status, null)?.let { recorded += it }
+        bleStackFailure("write", event.status, null)?.let { record(it) }
         clearDeadline()
         listener?.onCharacteristicWritten()
     }
 
     private fun onDescriptor(event: BleCentralEvent.DescriptorWritten) {
         if (event.id != linkId) return
-        bleStackFailure("descriptor", event.status, null)?.let { recorded += it }
+        bleStackFailure("descriptor", event.status, null)?.let { record(it) }
         clearDeadline()
         listener?.onDescriptorWritten()
     }

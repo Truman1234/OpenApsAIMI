@@ -7,8 +7,14 @@ import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.pump.dana.DanaPump
 import app.aaps.pump.danars.encryption.BleEncryption
 import dev.zacsweers.metro.Inject
-import org.joda.time.DateTime
-import org.joda.time.DateTimeZone
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 @Inject
 class DanaRSPacketBolusGetStepBolusInformation(
@@ -33,9 +39,13 @@ class DanaRSPacketBolusGetStepBolusInformation(
             // today, so a time after now is from yesterday. A few minutes after now still means today: the pump
             // clock can run a little ahead of the phone until AAPS sets it.
             val now = dateUtil.now()
-            val zone = if (danaPump.usingUTC) DateTimeZone.UTC else DateTimeZone.getDefault()
-            val today = DateTime(now, zone).withTime(hours, minutes, 0, 0)
-            danaPump.lastBolusTime = if (today.millis > now + T.mins(5).msecs()) today.minusDays(1).millis else today.millis
+            val zone = if (danaPump.usingUTC) TimeZone.UTC else TimeZone.currentSystemDefault()
+            val todayDate = Instant.fromEpochMilliseconds(now).toLocalDateTime(zone).date
+            val timeOfDay = LocalTime(hours, minutes)
+            val today = LocalDateTime(todayDate, timeOfDay).toInstant(zone).toEpochMilliseconds()
+            danaPump.lastBolusTime =
+                if (today > now + T.mins(5).msecs()) LocalDateTime(todayDate.minus(1, DateTimeUnit.DAY), timeOfDay).toInstant(zone).toEpochMilliseconds()
+                else today
             danaPump.lastBolusAmount = intFromBuff(data, 6, 2) / 100.0
         } else {
             // A pump that never gave a bolus sends FF FF as time, and the amount bytes are not valid
