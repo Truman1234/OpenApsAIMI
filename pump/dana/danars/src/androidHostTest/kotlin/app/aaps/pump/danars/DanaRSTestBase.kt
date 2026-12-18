@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.jupiter.api.BeforeEach
 import org.mockito.ArgumentMatchers
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 
 open class DanaRSTestBase : TestBaseWithProfile() {
@@ -20,7 +21,8 @@ open class DanaRSTestBase : TestBaseWithProfile() {
     fun prepare() {
         whenever(rh.gs(ArgumentMatchers.anyInt())).thenReturn("AnyString")
         // The shared temp basal code reads this text when the pump did not take a temp basal
-        whenever(rh.gs(DanaStrings.danar_valuenotsetproperly)).thenReturn("Value not set properly")
+        // doReturn, because whenever() would call the stubbed gs() first, and that throws for an unknown text
+        doReturn("Value not set properly").whenever(rh).gs(DanaStrings.danar_valuenotsetproperly)
     }
 
     fun createArray(length: Int, fillWith: Byte): ByteArray {
