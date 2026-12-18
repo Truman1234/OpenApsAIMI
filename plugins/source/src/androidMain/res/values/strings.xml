@@ -128,6 +128,37 @@
     <string name="dexcom_g6_listen_only_summary">Turn on only when the official Dexcom app runs on this phone and keeps the transmitter paired. AAPS then only listens and never sends anything. What is lost: no missed readings are fetched (no backfill), no start, stop or calibration from AAPS, and no pairing. If the Dexcom app stops, AAPS gets no glucose.</string>
     <string name="dexcom_g6_listen_only_on">Listen only: AAPS reads what the transmitter sends to the Dexcom app. No backfill, no commands, no pairing.</string>
     <string name="dexcom_g6_bluetooth_permission">Dexcom G6 needs the Bluetooth permission (Nearby devices). Open AAPS and allow it, or the glucose will stop.</string>
+    <string name="dexcom_g6_sensor_title">Sensor</string>
+    <string name="dexcom_g6_start_sensor">Start sensor</string>
+    <string name="dexcom_g6_stop_sensor">Stop sensor</string>
+    <string name="dexcom_g6_calibrate">Calibrate</string>
+    <string name="dexcom_g6_commands_wait_for_clock">The buttons work after the first link with the transmitter. This can take up to 5 minutes.</string>
+    <string name="dexcom_g6_commands_next_link">A command is sent on the next link with the transmitter, about every 5 minutes. Keep the phone near the transmitter.</string>
+    <string name="dexcom_g6_start_title">Start a new G6 sensor</string>
+    <string name="dexcom_g6_start_message">Insert the sensor and snap in the transmitter first. Then type the 4-digit code from the applicator. Without a code the sensor needs two fingerstick calibrations after the 2-hour warm-up.</string>
+    <string name="dexcom_g6_start_code_label">Sensor code</string>
+    <string name="dexcom_g6_start_code_hint">4 digits, or empty for no code</string>
+    <string name="dexcom_g6_start_code_invalid">This is not a known G6 sensor code. Check the applicator.</string>
+    <string name="dexcom_g6_start_confirm">Start</string>
+    <string name="dexcom_g6_stop_title">Stop the sensor?</string>
+    <string name="dexcom_g6_stop_message">The transmitter ends the sensor session. AAPS gets no glucose from this sensor after that. You need a new sensor start to get glucose again.</string>
+    <string name="dexcom_g6_calibrate_label">Fingerstick glucose</string>
+    <string name="dexcom_g6_calibrate_summary">Measure now and enter the value at once. A calibration that is not sent within 5 minutes is dropped.</string>
+    <string name="dexcom_g6_pending_start">Start waits for the next link</string>
+    <string name="dexcom_g6_pending_stop">Stop waits for the next link</string>
+    <string name="dexcom_g6_pending_calibrate">Calibration waits for the next link</string>
+    <string name="dexcom_g6_pending_cancel">Cancel</string>
+    <string name="dexcom_g6_row_last_command">Last command</string>
+    <string name="dexcom_g6_answer_start_ok">Start accepted</string>
+    <string name="dexcom_g6_answer_stop_ok">Stop accepted</string>
+    <string name="dexcom_g6_answer_calibrate_ok">Calibration accepted</string>
+    <string name="dexcom_g6_answer_start_refused" comment="%1$s = the transmitter answer code, for example STALE_START. It is not translated.">Start refused (%1$s)</string>
+    <string name="dexcom_g6_answer_stop_refused" comment="%1$s = the transmitter answer code, for example NO_SESSION. It is not translated.">Stop refused (%1$s)</string>
+    <string name="dexcom_g6_request_queued">Queued. It goes out on the next link.</string>
+    <string name="dexcom_g6_request_listen_only">Not possible in listen-only mode.</string>
+    <string name="dexcom_g6_request_no_clock">The transmitter time is not known yet. Wait for the first link and try again.</string>
+    <string name="dexcom_g6_request_out_of_range">The value is outside what the transmitter takes (40 to 400 mg/dL).</string>
+    <string name="dexcom_g6_request_no_radio">The G6 radio is not running. Check the transmitter ID and that this source is on.</string>
     <string name="dexcom_oneplus_plugin_summary">Calibration, pre-soak sensor and watch</string>
     <string name="dexcom_oneplus_tab_status" comment="Tab at the top of the G7 / ONE+ plugin: the sensor status">Status</string>
     <string name="dexcom_oneplus_tab_readings" comment="Tab at the top of the G7 / ONE+ plugin: the list of received glucose values">Readings</string>

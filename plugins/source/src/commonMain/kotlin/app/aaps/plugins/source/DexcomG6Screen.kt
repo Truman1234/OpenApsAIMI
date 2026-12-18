@@ -1,6 +1,8 @@
 package app.aaps.plugins.source
 
 import app.aaps.core.data.model.TrendArrow
+import app.aaps.plugins.dexcomg6.G6CommandAnswer
+import app.aaps.plugins.dexcomg6.G6CommandKind
 import app.aaps.plugins.dexcomg6.G6SessionPhase
 import app.aaps.plugins.dexcomg6.G6StatusSnapshot
 import app.aaps.plugins.dexcomg6.G6TransmitterModel
@@ -49,6 +51,8 @@ data class DexcomG6ScreenState(
     val warmupTotalMs: Long = G6_WARMUP_SECONDS * 1000L,
     /** True when the listen-only setting is on: the screen says what is lost. */
     val listenOnly: Boolean = false,
+    /** The start, stop, and calibration buttons. */
+    val commands: DexcomG6CommandUi = DexcomG6CommandUi(),
 )
 
 /** The six-character id the radio and the AES key use. Lower case is the same transmitter. */
@@ -156,6 +160,14 @@ fun dexcomG6DurationText(ms: Long): String {
     return if (hours > 0) "$hours:$mm:$ss" else "$mm:$ss"
 }
 
+/**
+ * The screen state.
+ *
+ * [timed] is the last snapshot of this transmitter that carried a transmitter time message. The
+ * command buttons follow it, not [snapshot]: a new link starts without a time message, and the
+ * buttons would turn off for a few seconds on every link. Before the first such snapshot no
+ * command is offered, because the phone does not yet know whether a session runs.
+ */
 fun dexcomG6Screen(
     snapshot: G6StatusSnapshot?,
     transmitterId: String,
@@ -163,6 +175,10 @@ fun dexcomG6Screen(
     previous: DexcomG6ScreenState? = null,
     pluginStopped: Boolean = false,
     listenOnly: Boolean = false,
+    clockKnown: Boolean = false,
+    timed: G6StatusSnapshot? = null,
+    pending: Set<G6CommandKind> = emptySet(),
+    lastAnswer: G6CommandAnswer? = null,
 ): DexcomG6ScreenState {
     val id = normalizedG6TransmitterId(transmitterId)
     val idle = pluginStopped || id.length != 6
@@ -192,5 +208,14 @@ fun dexcomG6Screen(
         idMissing = id.length != 6,
         warmupTotalMs = dexcomG6WarmupSeconds(shown?.anubis == true) * 1000L,
         listenOnly = listenOnly,
+        commands = DexcomG6Commands.ui(
+            available = !idle && !listenOnly,
+            clockKnown = clockKnown && timed != null,
+            sessionUp = timed?.hasSensorSession == true,
+            inWarmup = timed?.inWarmup == true,
+            answeredOnThisLink = timed?.lastCommand,
+            pending = pending,
+            lastAnswer = lastAnswer,
+        ),
     )
 }

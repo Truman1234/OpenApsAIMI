@@ -132,6 +132,55 @@ class G6CgmDriver(
     }
 
     /**
+     * Queues a sensor start at the phone time [atMs]. It goes out on the next link.
+     * [code] is the 4-digit code of the applicator, or [G6SensorCode.NONE] for a start that
+     * needs fingerstick calibrations.
+     */
+    fun requestStart(code: G6SensorCode, atMs: Long = nowMs()): G6CommandRequest =
+        request(atMs) { dex -> G6Command.StartSensor(startDexSeconds = dex, unixSeconds = atMs / 1000L, sensorCode = code) }
+
+    /** Queues a sensor stop at the phone time [atMs]. It goes out on the next link. */
+    fun requestStop(atMs: Long = nowMs()): G6CommandRequest =
+        request(atMs) { dex -> G6Command.StopSensor(stopDexSeconds = dex) }
+
+    /**
+     * Queues a fingerstick calibration taken at [measuredAtMs]. It goes out on the next link, or
+     * is dropped when that link comes more than five minutes after the fingerstick.
+     */
+    fun requestCalibration(glucoseMgDl: Int, measuredAtMs: Long = nowMs()): G6CommandRequest {
+        if (glucoseMgDl !in G6_CALIBRATION_MIN_MGDL..G6_CALIBRATION_MAX_MGDL) return G6CommandRequest.OUT_OF_RANGE
+        return request(measuredAtMs) { dex ->
+            G6Command.Calibrate(glucoseMgDl = glucoseMgDl, atDexSeconds = dex, measuredAtMs = measuredAtMs)
+        }
+    }
+
+    /** True once a link has told the phone the transmitter clock, so a command can be dated. */
+    fun transmitterClockKnown(): Boolean = store.dexEpochMs != null
+
+    /** The commands that wait for the next link, oldest first. */
+    fun pendingCommands(): List<G6Command> = store.pending().map { it.command }
+
+    /** Drops a command that has not gone out yet. */
+    fun cancelPending(kind: G6CommandKind) {
+        store.removeKind(kind.key)
+        note("INFO", G6LogMarkers.SESSION, "command ${kind.key} cancelled before it was sent")
+    }
+
+    /**
+     * The transmitter time of the command is set now, from the transmitter clock the last link
+     * learned. A start, stop, or calibration is dated when the person asked for it, not when the
+     * next link happens to come.
+     */
+    private fun request(atMs: Long, build: (dexSeconds: Long) -> G6Command): G6CommandRequest {
+        if (listenOnly()) return G6CommandRequest.LISTEN_ONLY
+        val dex = g6DexSecondsAt(atMs, store.dexEpochMs) ?: return G6CommandRequest.NO_TRANSMITTER_CLOCK
+        val command = build(dex)
+        store.enqueue(command, nowMs(), notifyIfUndelivered = command !is G6Command.Calibrate)
+        note("INFO", G6LogMarkers.SESSION, "command ${command.kind.key} queued for the next link")
+        return G6CommandRequest.QUEUED
+    }
+
+    /**
      * Find the transmitter and run one session.
      * Returns when the link is down, or when [stop] was requested.
      */

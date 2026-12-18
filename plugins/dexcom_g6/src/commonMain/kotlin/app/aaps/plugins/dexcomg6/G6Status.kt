@@ -36,6 +36,8 @@ data class G6StatusSnapshot(
     val anubis: Boolean = false,
     val effectiveSensorLifeDays: Int = G6SensorLife.STOCK_DAYS,
     val lastFailure: String? = null,
+    /** The answer to a start, stop, or calibration sent on this link. Null when none was sent. */
+    val lastCommand: G6CommandAnswer? = null,
 )
 
 /** Where the session is. Lot 2 drives the radio from this. */

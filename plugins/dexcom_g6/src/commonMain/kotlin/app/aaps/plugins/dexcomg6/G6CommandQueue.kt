@@ -22,6 +22,61 @@ sealed class G6Command {
     data object Reset : G6Command()
 
     fun sameKind(other: G6Command): Boolean = this::class == other::class
+
+    val kind: G6CommandKind
+        get() = when (this) {
+            is StartSensor -> G6CommandKind.START
+            is StopSensor -> G6CommandKind.STOP
+            is Calibrate -> G6CommandKind.CALIBRATE
+            Reset -> G6CommandKind.RESET
+        }
+}
+
+/** The kind of a command. [key] is the word the store and the log use for it. */
+enum class G6CommandKind(val key: String) {
+    START("start"),
+    STOP("stop"),
+    CALIBRATE("calibrate"),
+    RESET("reset"),
+}
+
+/**
+ * What the transmitter answered to a command on this link.
+ * [answer] is the name of the answer code, or the raw code in hex when it is not known.
+ * A calibration answer has no code, so it is null there.
+ */
+data class G6CommandAnswer(
+    val kind: G6CommandKind,
+    val accepted: Boolean,
+    val answer: String?,
+)
+
+/** Why a start, stop, or calibration was or was not queued. */
+enum class G6CommandRequest {
+    QUEUED,
+
+    /** Listen-only mode never writes to the transmitter. */
+    LISTEN_ONLY,
+
+    /** No transmitter time is known yet, so the transmitter time of the command cannot be set. */
+    NO_TRANSMITTER_CLOCK,
+
+    /** The calibration value is outside what the transmitter takes. */
+    OUT_OF_RANGE,
+}
+
+/** The lowest and highest fingerstick value a G6 transmitter takes for a calibration, in mg/dL. */
+const val G6_CALIBRATION_MIN_MGDL: Int = 40
+const val G6_CALIBRATION_MAX_MGDL: Int = 400
+
+/**
+ * The transmitter time (Dex seconds) of the phone time [atMs], from [dexEpochMs], the phone time
+ * of transmitter time 0. Null when no epoch is known, or when [atMs] is before it.
+ */
+fun g6DexSecondsAt(atMs: Long, dexEpochMs: Long?): Long? {
+    if (dexEpochMs == null) return null
+    val dex = (atMs - dexEpochMs) / 1000L
+    return if (dex < 0L) null else dex
 }
 
 /** A calibration that was too old to send. */

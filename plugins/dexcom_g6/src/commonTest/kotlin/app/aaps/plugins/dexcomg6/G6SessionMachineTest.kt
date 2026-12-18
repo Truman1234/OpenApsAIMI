@@ -133,6 +133,10 @@ class G6SessionMachineTest {
         assertEquals(G6Opcode.GLUCOSE_G6_TX, response.writes.single().bytes[0].toInt() and 0xff)
         assertEquals(G6DialogueOutcome.FAIL, response.events.first().outcome)
         assertEquals(G6SessionPhase.READING, response.phase)
+        assertEquals(
+            G6CommandAnswer(G6CommandKind.START, accepted = false, answer = "TRANSMITTER_END_OF_LIFE"),
+            response.snapshot.lastCommand,
+        )
     }
 
     @Test
