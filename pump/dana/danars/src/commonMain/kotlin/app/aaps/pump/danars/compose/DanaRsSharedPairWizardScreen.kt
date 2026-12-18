@@ -1,3 +1,7 @@
+// File name: not "DanaRsPairWizardScreen.kt". androidMain has DanaRSPairWizardScreen.kt in the same
+// package, and on macOS and Windows the two class files DanaRsPairWizardScreenKt and
+// DanaRSPairWizardScreenKt overwrite each other. The APK then had no DanaRSPairWizardScreenKt and
+// AAPS crashed when the pairing screen opened.
 package app.aaps.pump.danars.compose
 
 import androidx.compose.foundation.layout.Spacer
