@@ -1,5 +1,7 @@
 package app.aaps.pump.danars.comm
 
+import app.aaps.pump.dana.DanaStringsValues
+import app.aaps.shared.tests.generatedTextResolver
 import app.aaps.core.data.model.BS
 import app.aaps.core.data.time.T
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
@@ -26,6 +28,9 @@ import java.util.GregorianCalendar
 
 class DanaRsPacketApsHistoryEventsTest : DanaRSTestBase() {
 
+    /** The real English text: "dana" is not one of the owners the mocked rh resolves (see DanaRsPacketNotifyAlarmTest) */
+    private val danaRh by lazy { generatedTextResolver("dana" to DanaStringsValues::textOf) }
+
     @Mock lateinit var pumpSync: PumpSync
     @Mock lateinit var detailedBolusInfoStorage: DetailedBolusInfoStorage
     @Mock lateinit var temporaryBasalStorage: TemporaryBasalStorage
@@ -33,7 +38,7 @@ class DanaRsPacketApsHistoryEventsTest : DanaRSTestBase() {
     @Test fun runTest() {
         val now = dateUtil.now()
 
-        val testPacket = DanaRSPacketAPSHistoryEvents(aapsLogger, dateUtil, rxBus, rh, danaPump, detailedBolusInfoStorage, temporaryBasalStorage, preferences, pumpSync).with(now)
+        val testPacket = DanaRSPacketAPSHistoryEvents(aapsLogger, dateUtil, rxBus, danaRh, danaPump, detailedBolusInfoStorage, temporaryBasalStorage, preferences, pumpSync).with(now)
         // test getRequestedParams
         val returnedValues = testPacket.getRequestParams()
         val expectedValues = getCalender(now)
@@ -218,7 +223,7 @@ class DanaRsPacketApsHistoryEventsTest : DanaRSTestBase() {
     }
 
     private fun packet() =
-        DanaRSPacketAPSHistoryEvents(aapsLogger, dateUtil, rxBus, rh, danaPump, detailedBolusInfoStorage, temporaryBasalStorage, preferences, pumpSync)
+        DanaRSPacketAPSHistoryEvents(aapsLogger, dateUtil, rxBus, danaRh, danaPump, detailedBolusInfoStorage, temporaryBasalStorage, preferences, pumpSync)
             .with(dateUtil.now())
 
     // All field reads go through intFromBuff, which indexes at DATA_START + offset — the packet's

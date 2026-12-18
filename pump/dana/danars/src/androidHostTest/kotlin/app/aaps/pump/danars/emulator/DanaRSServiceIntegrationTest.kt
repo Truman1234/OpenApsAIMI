@@ -24,6 +24,7 @@ import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.interfaces.utils.fabric.FabricPrivacy
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.StringComposedNonPreferenceKey
+import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.pump.dana.DanaPump
 import app.aaps.pump.dana.comm.RecordTypes
 import app.aaps.pump.dana.database.DanaHistoryRecordStore
@@ -154,6 +155,9 @@ class DanaRSServiceIntegrationTest : TestBase() {
         // Mock basics
         whenever(rh.gs(anyInt())).thenReturn("test")
         whenever(rh.gs(anyInt(), anyVararg())).thenReturn("test")
+        // The shared DanaRsStatusReader takes its texts as TextRef
+        whenever(rh.gs(any<TextRef>())).thenReturn("test")
+        whenever(rh.gs(any<TextRef>(), anyVararg())).thenReturn("test")
         whenever(preferences.get(any<DanaStringNonKey>())).thenReturn("")
         whenever(preferences.get(any<StringComposedNonPreferenceKey>(), any())).thenReturn("")
         whenever(preferences.get(DanaStringNonKey.Password)).thenReturn("0000")
