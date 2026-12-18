@@ -118,6 +118,8 @@
     <string name="cancel_pairing_message">The pairing process will be aborted.</string>
     <string name="danars_refill_prime_title">Refill &amp; Prime</string>
     <string name="danars_refill_prime_summary">Set the reservoir amount and prime the tube and cannula.</string>
+    <string name="danars_ios_allow_temp_basal_title">Allow temp basal (test)</string>
+    <string name="danars_ios_allow_temp_basal_summary">AAPS on this iPhone may set and cancel temp basals on the pump. Turn it on only when no other phone controls the pump.</string>
     <string name="danars_reservoir_amount_step_title">Reservoir amount</string>
     <string name="danars_reservoir_amount_message">Enter the reservoir amount exactly as your pump shows it, in the pump\'s own \"Refill Amount\" menu.</string>
     <string name="danars_prime_tube_title">Prime the tube</string>

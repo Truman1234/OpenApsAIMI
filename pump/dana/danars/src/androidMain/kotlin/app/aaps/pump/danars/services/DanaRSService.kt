@@ -85,7 +85,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 import kotlin.math.min
 
-class DanaRSService : MetroService() {
+class DanaRSService : MetroService(), DanaRsTempBasalDriver {
 
     @Inject lateinit var aapsLogger: AAPSLogger
     @Inject lateinit var rxBus: RxBus
@@ -356,96 +356,36 @@ class DanaRSService : MetroService() {
         }
     }
 
-    /**
-     * Reads the pump history until AAPS has what the pump now runs, as [isKnown] tells, at most [HISTORY_READS] times.
-     * AAPS takes Dana temp basals and extended boluses only from the history. A command the pump refused is read once.
-     * A fixed 4.5 s wait after one read was here: it cost 4.5 s on each command, and a read that missed the record was
-     * not read again.
-     * @param accepted the pump answered the command with OK
-     */
-    private suspend fun loadEventsUntil(accepted: Boolean, isKnown: (PumpSync.PumpState) -> Boolean): PumpSync.PumpState {
-        var reads = 0
-        var state: PumpSync.PumpState
-        do {
-            statusReader.loadEvents()
-            reads++
-            state = pumpSync.expectedPumpState()
-        } while (accepted && !isKnown(state) && reads < HISTORY_READS && isConnected)
-        if (accepted && !isKnown(state)) aapsLogger.warn(LTag.PUMPCOMM, "The pump history has no record of the command after $reads reads")
-        return state
+    /** Temp basal commands, shared with iOS. Built on first use, when all fields are injected. */
+    private val tempBasalCommands by lazy {
+        DanaRsTempBasalCommands(
+            aapsLogger = aapsLogger,
+            rxBus = rxBus,
+            rh = rh,
+            danaPump = danaPump,
+            pumpSync = pumpSync,
+            link = link,
+            statusReader = statusReader,
+            packets = DanaRsTempBasalCommands.Packets(
+                generalInitialScreenInformation = { danaRSPacketGeneralInitialScreenInformation() },
+                basalSetTemporaryBasal = { danaRSPacketBasalSetTemporaryBasal() },
+                apsBasalSetTemporaryBasal = { danaRSPacketAPSBasalSetTemporaryBasal() },
+                basalSetCancelTemporaryBasal = { danaRSPacketBasalSetCancelTemporaryBasal() }
+            )
+        )
     }
 
-    suspend fun tempBasal(percent: Int, durationInHours: Int): Boolean {
-        if (!isConnected) return false
-        val status = danaRSPacketGeneralInitialScreenInformation()
-        sendMessage(status)
-        if (status.failed) return false
-        if (status.isTempBasalInProgress) {
-            rxBus.send(EventPumpStatusChanged(rh.gs(R.string.stoppingtempbasal)))
-            sendMessage(danaRSPacketBasalSetCancelTemporaryBasal())
-            SystemClock.sleep(500)
-        }
-        rxBus.send(EventPumpStatusChanged(rh.gs(R.string.settingtempbasal)))
-        val msgTBR = danaRSPacketBasalSetTemporaryBasal().with(percent, durationInHours)
-        sendMessage(msgTBR)
-        SystemClock.sleep(200)
-        val tbr = loadEventsUntil(msgTBR.success()) { it.temporaryBasal?.let { tbr -> !tbr.isAbsolute && tbr.rate.toInt() == percent } == true }.temporaryBasal
-        danaPump.fromTemporaryBasal(tbr)
-        rxBus.send(EventPumpStatusChanged(EventPumpStatusChanged.Status.DISCONNECTING))
-        return msgTBR.success()
-    }
+    private suspend fun loadEventsUntil(accepted: Boolean, isKnown: (PumpSync.PumpState) -> Boolean): PumpSync.PumpState =
+        tempBasalCommands.loadEventsUntil(accepted, isKnown)
 
-    suspend fun highTempBasal(percent: Int): Boolean {
-        val status = danaRSPacketGeneralInitialScreenInformation()
-        sendMessage(status)
-        if (status.failed) return false
-        if (status.isTempBasalInProgress) {
-            rxBus.send(EventPumpStatusChanged(rh.gs(R.string.stoppingtempbasal)))
-            sendMessage(danaRSPacketBasalSetCancelTemporaryBasal())
-            SystemClock.sleep(500)
-        }
-        rxBus.send(EventPumpStatusChanged(rh.gs(R.string.settingtempbasal)))
-        val msgTBR = danaRSPacketAPSBasalSetTemporaryBasal().with(percent)
-        sendMessage(msgTBR)
-        val tbr = loadEventsUntil(msgTBR.success()) { it.temporaryBasal?.let { tbr -> !tbr.isAbsolute && tbr.rate.toInt() == percent } == true }.temporaryBasal
-        danaPump.fromTemporaryBasal(tbr)
-        rxBus.send(EventPumpStatusChanged(EventPumpStatusChanged.Status.DISCONNECTING))
-        return msgTBR.success()
-    }
+    override suspend fun tempBasal(percent: Int, durationInHours: Int): Boolean = tempBasalCommands.tempBasal(percent, durationInHours)
 
-    suspend fun tempBasalShortDuration(percent: Int, durationInMinutes: Int): Boolean {
-        if (durationInMinutes != 15 && durationInMinutes != 30) {
-            aapsLogger.error(LTag.PUMPCOMM, "Wrong duration param")
-            return false
-        }
-        val status = danaRSPacketGeneralInitialScreenInformation()
-        sendMessage(status)
-        if (status.failed) return false
-        if (status.isTempBasalInProgress) {
-            rxBus.send(EventPumpStatusChanged(rh.gs(R.string.stoppingtempbasal)))
-            sendMessage(danaRSPacketBasalSetCancelTemporaryBasal())
-            SystemClock.sleep(500)
-        }
-        rxBus.send(EventPumpStatusChanged(rh.gs(R.string.settingtempbasal)))
-        val msgTBR = danaRSPacketAPSBasalSetTemporaryBasal().with(percent)
-        sendMessage(msgTBR)
-        val tbr = loadEventsUntil(msgTBR.success()) { it.temporaryBasal?.let { tbr -> !tbr.isAbsolute && tbr.rate.toInt() == percent } == true }.temporaryBasal
-        aapsLogger.debug(LTag.PUMPCOMM, "Expected TBR found: $tbr")
-        danaPump.fromTemporaryBasal(tbr)
-        rxBus.send(EventPumpStatusChanged(EventPumpStatusChanged.Status.DISCONNECTING))
-        return msgTBR.success()
-    }
+    override suspend fun highTempBasal(percent: Int): Boolean = tempBasalCommands.highTempBasal(percent)
 
-    suspend fun tempBasalStop(): Boolean {
-        if (!isConnected) return false
-        rxBus.send(EventPumpStatusChanged(rh.gs(R.string.stoppingtempbasal)))
-        val msgCancel = danaRSPacketBasalSetCancelTemporaryBasal()
-        sendMessage(msgCancel)
-        val tbr = loadEventsUntil(msgCancel.success()) { it.temporaryBasal == null }.temporaryBasal
-        danaPump.fromTemporaryBasal(tbr)
-        rxBus.send(EventPumpStatusChanged(EventPumpStatusChanged.Status.DISCONNECTING))
-        return msgCancel.success()
-    }
+    override suspend fun tempBasalShortDuration(percent: Int, durationInMinutes: Int): Boolean =
+        tempBasalCommands.tempBasalShortDuration(percent, durationInMinutes)
+
+    override suspend fun tempBasalStop(): Boolean = tempBasalCommands.tempBasalStop()
 
     suspend fun extendedBolus(insulin: Double, durationInHalfHours: Int): Boolean {
         if (!isConnected) return false
@@ -505,9 +445,6 @@ class DanaRSService : MetroService() {
 
         /** How long the pump may take to end a bolus after it answered the stop. A real Dana-i took about 0.6 s. */
         private const val BOLUS_END_AFTER_STOP = 5000L
-
-        /** How many times a command's history is read before AAPS goes on without its record. */
-        private const val HISTORY_READS = 3
 
         /** Half the extended bolus step of the Dana pumps. */
         private const val EXTENDED_AMOUNT_TOLERANCE = 0.025
