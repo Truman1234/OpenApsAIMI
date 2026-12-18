@@ -30,6 +30,12 @@ class DexcomG6Session(
     fun isRunning(): Boolean = runningFlag
 
     /**
+     * The driver, once [start] has opened it. Null before that. The screen queues a start, stop,
+     * or calibration on it; those calls only write the store and never touch the radio.
+     */
+    fun openedDriver(): G6CgmDriver? = driver
+
+    /**
      * Starts the driver. Returns true when this call started the worker.
      * A running worker is left alone: changing the transmitter id has to [stop] first,
      * so the old cycle cannot write its clock back after the id has changed.

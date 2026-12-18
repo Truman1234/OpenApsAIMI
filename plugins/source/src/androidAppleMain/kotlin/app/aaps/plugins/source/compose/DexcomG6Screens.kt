@@ -119,7 +119,21 @@ internal class DexcomG6ComposeContent(
                         }
                         val viewModel: DexcomG6ViewModel = metroViewModel()
                         val state by viewModel.plugin.screen.collectAsState()
-                        DexcomG6StatusPane(state = state, onOpenLog = { showLog = true })
+                        DexcomG6StatusPane(
+                            state = state,
+                            onOpenLog = { showLog = true },
+                            commandCard = {
+                                DexcomG6CommandCard(
+                                    commands = state.commands,
+                                    glucoseMgDl = state.glucoseMgDl,
+                                    units = viewModel.units,
+                                    onStart = viewModel::startSensor,
+                                    onStop = viewModel::stopSensor,
+                                    onCalibrate = viewModel::calibrate,
+                                    onCancel = viewModel::cancel,
+                                )
+                            },
+                        )
                     }
                     DexcomG6Tab.READINGS -> readings.Render(setToolbarConfig, onNavigateBack, onSettings)
                 }
@@ -185,6 +199,7 @@ internal class DexcomG6ComposeContent(
 internal fun DexcomG6StatusPane(
     state: DexcomG6ScreenState,
     onOpenLog: () -> Unit,
+    commandCard: @Composable () -> Unit = {},
 ) {
     CgmScaffold(
         title = stringResource(SourceStrings.dexcom_g6_native),
@@ -281,6 +296,7 @@ internal fun DexcomG6StatusPane(
                     }
                 }
             }
+            item { commandCard() }
         }
     }
 }

@@ -192,7 +192,7 @@ class G6SessionMachine(
     private fun beginControl(): G6Turn {
         controlOpen = true
         val delayed = queue.delayed(nowMs()).map { command ->
-            note(G6LogMarkers.SESSION, G6DialogueOutcome.FAIL, "command still waiting ${command.kind()}", continued = true)
+            note(G6LogMarkers.SESSION, G6DialogueOutcome.FAIL, "command still waiting ${command.kind.key}", continued = true)
         }
         val time = sendTime()
         return after(delayed, time)
@@ -269,10 +269,10 @@ class G6SessionMachine(
             is G6Command.Calibrate -> G6Messages.calibrate(command.glucoseMgDl, command.atDexSeconds)
             G6Command.Reset -> G6Messages.resetRequest()
         }
-        expect = Expect.Control(command.responseOpcodes(), command.kind(), required = true, kind = Kind.COMMAND)
+        expect = Expect.Control(command.responseOpcodes(), command.kind.key, required = true, kind = Kind.COMMAND)
         return turn(
             listOf(writeControl(bytes)),
-            listOf(note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "command ${command.kind()}")),
+            listOf(note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "command ${command.kind.key}")),
         )
     }
 
@@ -283,6 +283,9 @@ class G6SessionMachine(
                 val start = G6Messages.parseSessionStartRx(payload)
                     ?: return fail(G6LogMarkers.ERROR, "session start did not parse", control = true)
                 val accepted = start.response?.isAccepted == true
+                snapshot = snapshot.copy(
+                    lastCommand = G6CommandAnswer(G6CommandKind.START, accepted, start.response?.name ?: answerCode(start.received)),
+                )
                 note(
                     G6LogMarkers.SESSION,
                     if (accepted) G6DialogueOutcome.OK else G6DialogueOutcome.FAIL,
@@ -294,6 +297,9 @@ class G6SessionMachine(
                 val stop = G6Messages.parseSessionStopRx(payload)
                     ?: return fail(G6LogMarkers.ERROR, "session stop did not parse", control = true)
                 val accepted = stop.response?.isAccepted == true
+                snapshot = snapshot.copy(
+                    lastCommand = G6CommandAnswer(G6CommandKind.STOP, accepted, stop.response?.name ?: answerCode(stop.received)),
+                )
                 note(
                     G6LogMarkers.SESSION,
                     if (accepted) G6DialogueOutcome.OK else G6DialogueOutcome.FAIL,
@@ -305,6 +311,7 @@ class G6SessionMachine(
                 if (!G6Messages.parseCalibrateRx(payload)) {
                     return fail(G6LogMarkers.ERROR, "calibration response did not parse", control = true)
                 }
+                snapshot = snapshot.copy(lastCommand = G6CommandAnswer(G6CommandKind.CALIBRATE, accepted = true, answer = null))
                 note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "calibration accepted")
             }
             G6Opcode.RESET_RX -> {
@@ -317,6 +324,9 @@ class G6SessionMachine(
         val next = afterTime()
         return after(listOf(event), next)
     }
+
+    /** An answer code the enum does not know, as hex: `0x07`. */
+    private fun answerCode(raw: Int): String = "0x" + raw.toString(16).padStart(2, '0')
 
     private fun sendBattery(): G6Turn {
         if (!readBattery || batteryDone) return sendGlucose()
@@ -633,13 +643,6 @@ class G6SessionMachine(
     private fun writeAuth(bytes: ByteArray): G6Write = G6Write(G6Characteristic.AUTHENTICATION, bytes.copyOf())
 
     private fun writeControl(bytes: ByteArray): G6Write = G6Write(G6Characteristic.CONTROL, bytes.copyOf())
-
-    private fun G6Command.kind(): String = when (this) {
-        is G6Command.StartSensor -> "start"
-        is G6Command.StopSensor -> "stop"
-        is G6Command.Calibrate -> "calibrate"
-        G6Command.Reset -> "reset"
-    }
 
     private fun G6Command.responseOpcodes(): Set<Int> = when (this) {
         is G6Command.StartSensor -> setOf(G6Opcode.SESSION_START_RX)
