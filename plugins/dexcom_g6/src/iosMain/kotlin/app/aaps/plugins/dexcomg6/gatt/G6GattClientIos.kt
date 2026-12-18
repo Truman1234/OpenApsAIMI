@@ -132,7 +132,11 @@ class G6GattClientIos(
         val op = CompletableDeferred<Int>()
         pendingOp = op
         val timeout = takePairingTimeout(OP_TIMEOUT_MS)
+        // Two lines around the iOS call, so a log that stops here shows whether iOS itself or the
+        // wait for its answer did not come back.
+        G6Log.d("${G6LogMarkers.SESSION}: ${step.label} subscribe: asking iOS")
         if (!central.enableNotify(id, step.uuid, step.indicate)) error("G6_GATT: ${step.label} subscribe refused")
+        G6Log.d("${G6LogMarkers.SESSION}: ${step.label} subscribe: waiting up to ${timeout}ms")
         val status = runBlocking { withTimeoutOrNull(timeout) { op.await() } }
         if (status == null) error("G6_GATT: ${step.label} subscribe timeout")
         if (status != 0) error("G6_GATT: ${step.label} subscribe status=$status")
