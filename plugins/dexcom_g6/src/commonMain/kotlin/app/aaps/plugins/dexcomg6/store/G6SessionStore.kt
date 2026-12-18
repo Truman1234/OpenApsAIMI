@@ -1,5 +1,7 @@
 package app.aaps.plugins.dexcomg6.store
 
+import app.aaps.core.interfaces.concurrent.AapsLock
+import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.dexcomg6.G6Command
 import app.aaps.plugins.dexcomg6.G6SensorCode
 import kotlin.random.Random
@@ -13,6 +15,12 @@ import kotlin.random.Random
  * played back. The peripheral id is a MAC address on Android and a CoreBluetooth id on iOS.
  */
 class G6SessionStore(private val prefs: G6Prefs) {
+
+    /**
+     * Guards the read-change-write of the pending commands. The screen queues a command on its
+     * thread while the driver thread removes the one it has just sent.
+     */
+    private val pendingLock = AapsLock()
 
     var transmitterId: String
         get() = prefs.getString(KEY_TRANSMITTER_ID).orEmpty()
@@ -81,9 +89,11 @@ class G6SessionStore(private val prefs: G6Prefs) {
     }
 
     fun enqueue(command: G6Command, queuedAtMs: Long, notifyIfUndelivered: Boolean = false) {
-        val pending = pending().filterNot { it.command.sameKind(command) } +
-            Pending(command, queuedAtMs, notifyIfUndelivered)
-        writePending(pending)
+        pendingLock.withLock {
+            val pending = pending().filterNot { it.command.sameKind(command) } +
+                Pending(command, queuedAtMs, notifyIfUndelivered)
+            writePending(pending)
+        }
     }
 
     fun pending(): List<Pending> {
@@ -93,7 +103,9 @@ class G6SessionStore(private val prefs: G6Prefs) {
     }
 
     fun removeKind(kind: String) {
-        writePending(pending().filterNot { it.command.storeKind() == kind })
+        pendingLock.withLock {
+            writePending(pending().filterNot { it.command.storeKind() == kind })
+        }
     }
 
     private fun writePending(pending: List<Pending>) {
@@ -126,12 +138,7 @@ class G6SessionStore(private val prefs: G6Prefs) {
 /** A new random 8-byte auth token. One per authentication. */
 fun newG6AuthToken(): ByteArray = Random.nextBytes(8)
 
-internal fun G6Command.storeKind(): String = when (this) {
-    is G6Command.StartSensor -> "start"
-    is G6Command.StopSensor -> "stop"
-    is G6Command.Calibrate -> "calibrate"
-    G6Command.Reset -> "reset"
-}
+internal fun G6Command.storeKind(): String = kind.key
 
 private fun encodePending(pending: G6SessionStore.Pending): String {
     val notify = if (pending.notifyIfUndelivered) "1" else "0"
