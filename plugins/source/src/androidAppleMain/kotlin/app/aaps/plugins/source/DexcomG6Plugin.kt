@@ -20,8 +20,13 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.BooleanNonKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
+import app.aaps.plugins.dexcomg6.G6CgmDriver
+import app.aaps.plugins.dexcomg6.G6CommandAnswer
+import app.aaps.plugins.dexcomg6.G6CommandKind
+import app.aaps.plugins.dexcomg6.G6CommandRequest
 import app.aaps.plugins.dexcomg6.G6GlucosePoint
 import app.aaps.plugins.dexcomg6.G6ReadingListener
+import app.aaps.plugins.dexcomg6.G6SensorCode
 import app.aaps.plugins.dexcomg6.G6StatusSnapshot
 import app.aaps.plugins.source.compose.DexcomG6ComposeContent
 import app.aaps.plugins.source.keys.DexcomG6BooleanKey
@@ -98,6 +103,14 @@ class DexcomG6Plugin(
     @Volatile
     private var lastSnapshot: G6StatusSnapshot? = null
 
+    /** The last snapshot that carried a transmitter time. The command buttons follow it. */
+    @Volatile
+    private var timedSnapshot: G6StatusSnapshot? = null
+
+    /** The answer to the last command this app sent. Shown until the plugin stops or the id changes. */
+    @Volatile
+    private var lastAnswer: G6CommandAnswer? = null
+
     @Volatile
     private var transmitterId: String = ""
 
@@ -120,22 +133,66 @@ class DexcomG6Plugin(
 
     private val listener = object : G6ReadingListener {
         override fun onStatus(snapshot: G6StatusSnapshot) {
-            lastSnapshot = snapshot
+            see(snapshot)
             publishScreen()
         }
 
         override fun onLive(point: G6GlucosePoint, snapshot: G6StatusSnapshot) {
-            lastSnapshot = snapshot
+            see(snapshot)
             publishScreen()
             offer(listOf(point), snapshot)
             logSensorChangeOnce(snapshot)
         }
 
         override fun onBackfill(points: List<G6GlucosePoint>, snapshot: G6StatusSnapshot) {
-            lastSnapshot = snapshot
+            see(snapshot)
             publishScreen()
             offer(points, snapshot)
         }
+    }
+
+    private fun see(snapshot: G6StatusSnapshot) {
+        lastSnapshot = snapshot
+        if (snapshot.transmitterTimeDexSeconds != null) timedSnapshot = snapshot
+        val answer = snapshot.lastCommand
+        if (answer != null && answer != lastAnswer) {
+            lastAnswer = answer
+            aapsLogger.info(
+                LTag.BGSOURCE,
+                "DEXCOM_G6_SESSION: command ${answer.kind.key} answered accepted=${answer.accepted} answer=${answer.answer}",
+            )
+        }
+    }
+
+    /**
+     * Queues a sensor start for the next link. Null when the radio was never opened (no
+     * transmitter id, or the plugin is off).
+     */
+    fun startSensor(code: G6SensorCode): G6CommandRequest? =
+        command("start code=${if (code.carriesParameters) "yes" else "no"}") { it.requestStart(code) }
+
+    /** Queues a sensor stop for the next link. Null when the radio was never opened. */
+    fun stopSensor(): G6CommandRequest? = command("stop") { it.requestStop() }
+
+    /** Queues a fingerstick calibration for the next link. Null when the radio was never opened. */
+    fun calibrate(glucoseMgDl: Int): G6CommandRequest? =
+        command("calibrate $glucoseMgDl mg/dL") { it.requestCalibration(glucoseMgDl) }
+
+    /** Drops a command that has not gone out yet. */
+    fun cancelCommand(kind: G6CommandKind) {
+        if (stopped) return
+        session?.openedDriver()?.cancelPending(kind) ?: return
+        aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: command ${kind.key} cancelled by the user")
+        publishScreen()
+    }
+
+    private fun command(what: String, request: (G6CgmDriver) -> G6CommandRequest): G6CommandRequest? {
+        if (stopped) return null
+        val driver = session?.openedDriver() ?: return null
+        val result = request(driver)
+        aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: user asked $what result=$result")
+        publishScreen()
+        return result
     }
 
     override fun getPreferenceScreenContent(): PreferenceSubScreenDef {
@@ -176,6 +233,7 @@ class DexcomG6Plugin(
         notificationManager.dismiss(NotificationId.DEXCOM_G6_WARMUP)
         notificationManager.dismiss(NotificationId.DEXCOM_G6_ALERT)
         notices.clear()
+        lastAnswer = null
         publishScreen()
         aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: plugin stop")
         super.onStop()
@@ -238,6 +296,8 @@ class DexcomG6Plugin(
             session?.stop()
             host.setSessionServiceWanted(false)
             lastSnapshot = null
+            timedSnapshot = null
+            lastAnswer = null
         }
         val replacing = restartId
         if (replacing != null) {
@@ -247,6 +307,8 @@ class DexcomG6Plugin(
             } else if (!stopped) {
                 aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: transmitter id changed, radio starting")
                 lastSnapshot = null
+            timedSnapshot = null
+            lastAnswer = null
                 beforeRadioStart()
                 session().start(listener, replacing)
                 if (stopped) session?.stop()
@@ -348,6 +410,7 @@ class DexcomG6Plugin(
     }
 
     private fun publishScreen() {
+        val driver = session?.openedDriver()
         val state = dexcomG6Screen(
             snapshot = lastSnapshot,
             transmitterId = transmitterId,
@@ -355,6 +418,10 @@ class DexcomG6Plugin(
             previous = _screen.value,
             pluginStopped = stopped,
             listenOnly = preferences.get(DexcomG6BooleanKey.ListenOnly),
+            clockKnown = driver?.transmitterClockKnown() == true,
+            timed = timedSnapshot,
+            pending = driver?.pendingCommands()?.map { it.kind }?.toSet().orEmpty(),
+            lastAnswer = lastAnswer,
         )
         _screen.value = state
         if (stopped) return

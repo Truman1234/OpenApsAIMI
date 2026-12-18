@@ -394,6 +394,72 @@ class G6CgmDriverTest {
     }
 
     @Test
+    fun aStartIsDatedOnTheTransmitterClockWhenItIsAsked() {
+        val store = store()
+        val reading = driver(store = store)
+        // No link yet: the transmitter clock is not known, so nothing can be dated.
+        assertEquals(G6CommandRequest.NO_TRANSMITTER_CLOCK, reading.requestStart(G6SensorCode.NONE))
+        assertTrue(store.pending().isEmpty())
+
+        // Transmitter time 0 was at phone time 400 000 ms, so 1 000 000 ms is Dex second 600.
+        store.dexEpochMs = 400_000L
+        assertTrue(reading.transmitterClockKnown())
+        val code = G6SensorCode.parse("9713")!!
+        assertEquals(G6CommandRequest.QUEUED, reading.requestStart(code))
+        val start = assertIs<G6Command.StartSensor>(store.pending().single().command)
+        assertEquals(600L, start.startDexSeconds)
+        assertEquals(1_000L, start.unixSeconds)
+        assertEquals(code, start.sensorCode)
+        assertTrue(store.pending().single().notifyIfUndelivered)
+        assertEquals(listOf<G6Command>(start), reading.pendingCommands())
+    }
+
+    @Test
+    fun aStopThenAStartGoOutInThatOrderAndCanBeCancelled() {
+        val store = store()
+        store.dexEpochMs = 0L
+        val reading = driver(store = store)
+        assertEquals(G6CommandRequest.QUEUED, reading.requestStop())
+        assertEquals(G6CommandRequest.QUEUED, reading.requestStart(G6SensorCode.NONE))
+        assertEquals(listOf(G6CommandKind.STOP, G6CommandKind.START), reading.pendingCommands().map { it.kind })
+        assertEquals(1_000L, assertIs<G6Command.StopSensor>(reading.pendingCommands().first()).stopDexSeconds)
+
+        reading.cancelPending(G6CommandKind.STOP)
+        assertEquals(listOf(G6CommandKind.START), reading.pendingCommands().map { it.kind })
+    }
+
+    @Test
+    fun aCalibrationIsCheckedAndListenOnlyQueuesNothing() {
+        val store = store()
+        store.dexEpochMs = 0L
+        val reading = driver(store = store)
+        assertEquals(G6CommandRequest.OUT_OF_RANGE, reading.requestCalibration(39))
+        assertEquals(G6CommandRequest.OUT_OF_RANGE, reading.requestCalibration(401))
+        assertTrue(store.pending().isEmpty())
+        assertEquals(G6CommandRequest.QUEUED, reading.requestCalibration(120, measuredAtMs = 990_000L))
+        val calibration = assertIs<G6Command.Calibrate>(store.pending().single().command)
+        assertEquals(990L, calibration.atDexSeconds)
+        assertEquals(990_000L, calibration.measuredAtMs)
+        // A calibration that is not sent in time is dropped on purpose, so no "still waiting" line.
+        assertEquals(false, store.pending().single().notifyIfUndelivered)
+
+        val listenStore = store()
+        listenStore.dexEpochMs = 0L
+        val listening = driver(store = listenStore, listenOnly = true)
+        assertEquals(G6CommandRequest.LISTEN_ONLY, listening.requestStart(G6SensorCode.NONE))
+        assertEquals(G6CommandRequest.LISTEN_ONLY, listening.requestStop())
+        assertEquals(G6CommandRequest.LISTEN_ONLY, listening.requestCalibration(120))
+        assertTrue(listenStore.pending().isEmpty())
+    }
+
+    @Test
+    fun dexSecondsNeedAnEpochAndAreNeverNegative() {
+        assertEquals(null, g6DexSecondsAt(5_000L, null))
+        assertEquals(null, g6DexSecondsAt(5_000L, 6_000L))
+        assertEquals(4L, g6DexSecondsAt(5_999L, 1_000L))
+    }
+
+    @Test
     fun aMissingAdvertisementRetriesAndARadioErrorDisconnects() {
         val log = G6CommLog()
         val missed = driver(scanner = FakeScanner(emptyList()), log = log).runOnce()
