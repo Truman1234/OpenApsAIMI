@@ -1,5 +1,7 @@
 package app.aaps.pump.danars.ios
 
+import app.aaps.core.interfaces.logging.AAPSLogger
+import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.ble.BleTransport
 import app.aaps.core.interfaces.pump.ble.session.IosBleTransport
 import app.aaps.pump.danars.session.DanaRsBleProfile
@@ -14,6 +16,10 @@ import app.aaps.pump.danars.session.DanaRsBleProfile
  * Build the session with `requiresBond = false` on top of this transport: iOS has no system bond that the
  * app can ask for.
  *
- * Not created by anything yet. The iOS shell does not list the Dana driver, so this changes nothing for a pump.
+ * Every Bluetooth failure (radio not on, connect refused, a failed write) goes to the log under PUMPBTCOMM.
  */
-fun createIosDanaRsBleTransport(): BleTransport = IosBleTransport(profile = DanaRsBleProfile.profile)
+fun createIosDanaRsBleTransport(aapsLogger: AAPSLogger): BleTransport =
+    IosBleTransport(
+        profile = DanaRsBleProfile.profile,
+        onFailure = { failure -> aapsLogger.warn(LTag.PUMPBTCOMM, "Bluetooth failure: $failure") }
+    )

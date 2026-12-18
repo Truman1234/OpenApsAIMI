@@ -5,14 +5,11 @@ import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
 import android.os.SystemClock
-import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.BS
 import app.aaps.core.data.time.T
 import app.aaps.core.interfaces.di.ApplicationScope
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.core.interfaces.notifications.AlarmSound
-import app.aaps.core.interfaces.notifications.NotificationId
 import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.Profile
@@ -22,14 +19,11 @@ import app.aaps.core.interfaces.pump.DetailedBolusInfoStorage
 import app.aaps.core.interfaces.pump.PumpEnactResult
 import app.aaps.core.interfaces.pump.PumpInsulin
 import app.aaps.core.interfaces.pump.PumpSync
-import app.aaps.core.interfaces.queue.Command
 import app.aaps.core.interfaces.queue.CommandQueue
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.collectResilient
 import app.aaps.core.interfaces.rx.events.EventAppExit
-import app.aaps.core.interfaces.rx.events.EventInitializationChanged
-import app.aaps.core.interfaces.rx.events.EventProfileChangeRequested
 import app.aaps.core.interfaces.rx.events.EventPumpStatusChanged
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.DateUtil
@@ -37,10 +31,7 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.objects.workflow.MetroService
 import app.aaps.pump.dana.DanaPump
-import app.aaps.core.interfaces.pump.PumpSuspendSync
 import app.aaps.pump.dana.R
-import app.aaps.pump.dana.comm.RecordTypes
-import app.aaps.pump.dana.events.EventDanaRNewStatus
 import app.aaps.pump.dana.keys.DanaIntKey
 import app.aaps.pump.danars.DanaRSPlugin
 import app.aaps.pump.danars.comm.DanaRSPacket
@@ -68,7 +59,6 @@ import app.aaps.pump.danars.comm.DanaRSPacketGeneralGetPumpCheck
 import app.aaps.pump.danars.comm.DanaRSPacketGeneralGetShippingInformation
 import app.aaps.pump.danars.comm.DanaRSPacketGeneralInitialScreenInformation
 import app.aaps.pump.danars.comm.DanaRSPacketGeneralSetHistoryUploadMode
-import app.aaps.pump.danars.comm.DanaRSPacketHistory
 import app.aaps.pump.danars.comm.DanaRSPacketHistoryAlarm
 import app.aaps.pump.danars.comm.DanaRSPacketHistoryBasal
 import app.aaps.pump.danars.comm.DanaRSPacketHistoryBloodGlucose
@@ -91,11 +81,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import org.joda.time.DateTime
-import org.joda.time.DateTimeZone
+import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 import kotlin.math.min
-import kotlin.time.Duration.Companion.milliseconds
 
 class DanaRSService : MetroService() {
 
@@ -160,7 +148,6 @@ class DanaRSService : MetroService() {
     // Service lifetime. appScope above is the application scope and must not be cancelled here.
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val mBinder: IBinder = LocalBinder()
-    private var lastApproachingDailyLimit: Long = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -198,150 +185,73 @@ class DanaRSService : MetroService() {
         bleComm.sendMessage(message)
     }
 
-    suspend fun readPumpStatus() {
-        try {
-            val pump = activePlugin.activePump
-            rxBus.send(EventPumpStatusChanged(rh.gs(R.string.gettingpumpsettings)))
-            sendMessage(danaRSPacketEtcKeepConnection()) // test encryption for v3 & BLE
-            if (!bleComm.isConnected) return
-            sendMessage(danaRSPacketGeneralGetShippingInformation()) // serial no
-            sendMessage(danaRSPacketGeneralGetPumpCheck()) // firmware
-            sendMessage(danaRSPacketBasalGetProfileNumber())
-            sendMessage(danaRSPacketBolusGetBolusOption()) // isExtendedEnabled
-            sendMessage(danaRSPacketBasalGetBasalRate()) // basal profile, basalStep, maxBasal
-            sendMessage(danaRSPacketBolusGetCalculationInformation()) // target
-            if (danaPump.profile24) sendMessage(danaRSPacketBolusGet24CIRCFArray())
-            else sendMessage(danaRSPacketBolusGetCIRCFArray())
-            sendMessage(danaRSPacketOptionGetUserOption()) // Getting user options
-            rxBus.send(EventPumpStatusChanged(rh.gs(R.string.gettingpumpstatus)))
-            aapsLogger.debug(LTag.PUMPCOMM, "sending InitialScreenInformation on thread " + Thread.currentThread().name)
-            sendMessage(danaRSPacketGeneralInitialScreenInformation())
-            aapsLogger.debug(LTag.PUMPCOMM, "InitialScreenInformation done, sending StepBolusInformation")
-            rxBus.send(EventPumpStatusChanged(rh.gs(R.string.gettingbolusstatus)))
-            sendMessage(danaRSPacketBolusGetStepBolusInformation()) // last bolus, bolusStep, maxBolus
-            danaPump.lastConnection = System.currentTimeMillis()
-            val profile = pumpSync.expectedPumpState().profile
-            if (profile != null && abs(danaPump.currentBasal - profile.getBasal()) >= pump.pumpDescription.basalStep) {
-                rxBus.send(EventPumpStatusChanged(rh.gs(R.string.gettingpumpsettings)))
-                if (!danaRSPlugin.isThisProfileSet(profile) && !commandQueue.isRunning(Command.CommandType.BASAL_PROFILE)) {
-                    rxBus.send(EventProfileChangeRequested())
-                }
-            }
-            rxBus.send(EventPumpStatusChanged(rh.gs(R.string.gettingpumptime)))
-            if (danaPump.usingUTC) sendMessage(danaRSPacketOptionGetPumpUTCAndTimeZone())
-            else sendMessage(danaRSPacketOptionGetPumpTime())
-            var timeDiff = (danaPump.pumpTime - System.currentTimeMillis()) / 1000L
-            if (danaPump.pumpTime == 0L) {
-                // initial handshake was not successful
-                // de-initialize pump
-                danaPump.reset()
-                rxBus.send(EventDanaRNewStatus())
-                rxBus.send(EventInitializationChanged())
-                return
-            }
-            aapsLogger.debug(LTag.PUMPCOMM, "Pump time difference: $timeDiff seconds")
-            // phone timezone
-            val tz = DateTimeZone.getDefault()
-            val instant = DateTime.now().millis
-            val offsetInMilliseconds = tz.getOffset(instant).toLong()
-            val offset = offsetInMilliseconds.milliseconds.inWholeHours.toInt()
-            if (bleComm.isConnected && (abs(timeDiff) > 3 || danaPump.usingUTC && offset != danaPump.zoneOffset)) {
-                if (abs(timeDiff) > 60 * 60 * 1.5) {
-                    aapsLogger.debug(LTag.PUMPCOMM, "Pump time difference: $timeDiff seconds - large difference")
-                    //If time-diff is very large, warn user until we can synchronize history readings properly
-                    uiInteraction.runAlarm(rh.gs(R.string.largetimediff), rh.gs(R.string.largetimedifftitle), AlarmSound.ERROR)
-
-                    //de-initialize pump
-                    danaPump.reset()
-                    rxBus.send(EventDanaRNewStatus())
-                    rxBus.send(EventInitializationChanged())
-                    return
-                } else {
-                    when {
-                        danaPump.usingUTC      -> {
-                            sendMessage(danaRSPacketOptionSetPumpUTCAndTimeZone().with(dateUtil.now(), offset))
-                        }
-
-                        danaPump.protocol >= 5 -> { // can set seconds
-                            sendMessage(danaRSPacketOptionSetPumpTime().with(dateUtil.now()))
-                        }
-
-                        else                   -> {
-                            waitForWholeMinute() // Dana can set only whole minute
-                            // add 10sec to be sure we are over minute (will be cut off anyway)
-                            sendMessage(danaRSPacketOptionSetPumpTime().with(dateUtil.now() + T.secs(10).msecs()))
-                        }
-                    }
-                    if (danaPump.usingUTC) sendMessage(danaRSPacketOptionGetPumpUTCAndTimeZone())
-                    else sendMessage(danaRSPacketOptionGetPumpTime())
-                    timeDiff = (danaPump.pumpTime - System.currentTimeMillis()) / 1000L
-                    aapsLogger.debug(LTag.PUMPCOMM, "Pump time difference: $timeDiff seconds")
-                }
-            }
-            rxBus.send(EventPumpStatusChanged(rh.gs(app.aaps.core.ui.R.string.reading_pump_history)))
-            // The history has the exact times of a stop of the pump; the status only ends what the history did not
-            if (loadEvents().success)
-                PumpSuspendSync.followStatus(pumpSync, aapsLogger, danaPump.pumpSuspended, dateUtil.now(), danaPump.pumpType(), danaPump.serialNumber)
-            // RS doesn't provide exact timestamp = rely on history
-            val expectedState = pumpSync.expectedPumpState()
-            val eb = expectedState.extendedBolus
-            danaPump.fromExtendedBolus(eb)
-            val tbr = expectedState.temporaryBasal
-            danaPump.fromTemporaryBasal(tbr)
-            rxBus.send(EventDanaRNewStatus())
-            rxBus.send(EventInitializationChanged())
-            if (danaPump.dailyTotalUnits > danaPump.maxDailyTotalUnits * Constants.DAILY_RESERVOIR_LIMIT_WARNING) {
-                aapsLogger.debug(LTag.PUMPCOMM, "Approaching daily limit: " + danaPump.dailyTotalUnits + "/" + danaPump.maxDailyTotalUnits)
-                if (System.currentTimeMillis() > lastApproachingDailyLimit + 30 * 60 * 1000) {
-                    notificationManager.post(NotificationId.APPROACHING_DAILY_LIMIT, TextRef.AndroidRes(R.string.approachingdailylimit))
-                    pumpSync.insertAnnouncement(
-                        rh.gs(app.aaps.core.interfaces.R.string.confirmation_line, rh.gs(R.string.approachingdailylimit), rh.gs(app.aaps.core.interfaces.R.string.values_with_slash, danaPump.dailyTotalUnits.toString(), rh.gs(app.aaps.core.ui.R.string.units_format_insulin_int, danaPump.maxDailyTotalUnits))),
-                        null,
-                        danaPump.pumpType(),
-                        danaPump.serialNumber
-                    )
-                    lastApproachingDailyLimit = System.currentTimeMillis()
-                }
-            }
-        } catch (e: Exception) {
-            aapsLogger.error(LTag.PUMPCOMM, "Unhandled exception", e)
-        }
-        aapsLogger.debug(LTag.PUMPCOMM, "Pump status loaded")
+    /** Sends over [bleComm]: the connection for the shared [DanaRsStatusReader] */
+    private val link = object : DanaRsLink {
+        override val isConnected: Boolean get() = bleComm.isConnected
+        override suspend fun sendMessage(message: DanaRSPacket) = bleComm.sendMessage(message)
     }
 
-    fun loadEvents(): PumpEnactResult {
-        if (!danaRSPlugin.isInitialized()) {
-            val result = pumpEnactResultProvider().success(false)
-            result.comment = "pump not initialized"
-            return result
-        }
-        SystemClock.sleep(1000)
-        val msg = danaRSPacketAPSHistoryEvents().with(danaPump.readHistoryFrom)
-        aapsLogger.debug(LTag.PUMPCOMM, "Loading event history from: " + dateUtil.dateAndTimeString(danaPump.readHistoryFrom))
-        sendMessage(msg)
-        val startWait = System.currentTimeMillis()
-        while (!danaPump.historyDoneReceived && bleComm.isConnected) {
-            if (System.currentTimeMillis() - startWait > T.mins(5).msecs()) {
-                aapsLogger.error(LTag.PUMPCOMM, "Timeout waiting for history events")
-                break
-            }
-            SystemClock.sleep(100)
-        }
-        danaPump.readHistoryFrom = if (danaPump.lastEventTimeLoaded != 0L) danaPump.lastEventTimeLoaded - T.mins(1).msecs() else 0
-        aapsLogger.debug(LTag.PUMPCOMM, "Events loaded")
-        rxBus.send(EventPumpStatusChanged(rh.gs(R.string.gettingpumpstatus)))
-        sendMessage(danaRSPacketGeneralInitialScreenInformation())
-        danaPump.lastConnection = System.currentTimeMillis()
-        return pumpEnactResultProvider().success(msg.success())
+    /**
+     * Status, clock and history reading, shared with iOS. Built on first use, when all fields are injected.
+     * The packet providers are read only when a packet is sent, like the fields of this service before.
+     */
+    private val statusReader by lazy {
+        DanaRsStatusReader(
+            aapsLogger = aapsLogger,
+            rxBus = rxBus,
+            rh = rh,
+            dateUtil = dateUtil,
+            danaPump = danaPump,
+            pumpSync = pumpSync,
+            commandQueue = commandQueue,
+            uiInteraction = uiInteraction,
+            notificationManager = notificationManager,
+            pumpEnactResultProvider = pumpEnactResultProvider,
+            link = link,
+            pump = danaRSPlugin,
+            packets = DanaRsStatusReader.Packets(
+                etcKeepConnection = { danaRSPacketEtcKeepConnection() },
+                generalGetShippingInformation = { danaRSPacketGeneralGetShippingInformation() },
+                generalGetPumpCheck = { danaRSPacketGeneralGetPumpCheck() },
+                basalGetProfileNumber = { danaRSPacketBasalGetProfileNumber() },
+                bolusGetBolusOption = { danaRSPacketBolusGetBolusOption() },
+                basalGetBasalRate = { danaRSPacketBasalGetBasalRate() },
+                bolusGetCalculationInformation = { danaRSPacketBolusGetCalculationInformation() },
+                bolusGet24CIRCFArray = { danaRSPacketBolusGet24CIRCFArray() },
+                bolusGetCIRCFArray = { danaRSPacketBolusGetCIRCFArray() },
+                optionGetUserOption = { danaRSPacketOptionGetUserOption() },
+                generalInitialScreenInformation = { danaRSPacketGeneralInitialScreenInformation() },
+                bolusGetStepBolusInformation = { danaRSPacketBolusGetStepBolusInformation() },
+                optionGetPumpTime = { danaRSPacketOptionGetPumpTime() },
+                optionGetPumpUTCAndTimeZone = { danaRSPacketOptionGetPumpUTCAndTimeZone() },
+                optionSetPumpTime = { danaRSPacketOptionSetPumpTime() },
+                optionSetPumpUTCAndTimeZone = { danaRSPacketOptionSetPumpUTCAndTimeZone() },
+                optionSetUserOption = { danaRSPacketOptionSetUserOption() },
+                apsHistoryEvents = { danaRSPacketAPSHistoryEvents() }
+            ),
+            historyPackets = DanaRsStatusReader.HistoryPackets(
+                generalSetHistoryUploadMode = { danaRSPacketGeneralSetHistoryUploadMode() },
+                historyAlarm = { danaRSPacketHistoryAlarm() },
+                historyBasal = { danaRSPacketHistoryBasal() },
+                historyBloodGlucose = { danaRSPacketHistoryBloodGlucose() },
+                historyBolus = { danaRSPacketHistoryBolus() },
+                historyCarbohydrate = { danaRSPacketHistoryCarbohydrate() },
+                historyDaily = { danaRSPacketHistoryDaily() },
+                historyPrime = { danaRSPacketHistoryPrime() },
+                historyRefill = { danaRSPacketHistoryRefill() },
+                historySuspend = { danaRSPacketHistorySuspend() }
+            )
+        )
     }
 
-    fun setUserSettings(): PumpEnactResult {
-        val message = danaRSPacketOptionSetUserOption()
-        sendMessage(message)
-        val done = message.success()
-        if (done) message.written?.let { danaPump.userOptionsWritten(it) }
-        return pumpEnactResultProvider().success(done)
-    }
+    suspend fun readPumpStatus() = statusReader.readPumpStatus()
+
+    // Blocking: the Dana interface of the plugin is not suspend. The command queue calls these on its own thread.
+    fun loadEvents(): PumpEnactResult = runBlocking { statusReader.loadEvents() }
+
+    fun setUserSettings(): PumpEnactResult = runBlocking { statusReader.setUserSettings() }
+
+    fun loadHistory(type: Byte): PumpEnactResult = runBlocking { statusReader.loadHistory(type) }
 
     fun bolus(detailedBolusInfo: DetailedBolusInfo): Boolean {
         if (!isConnected) return false
@@ -457,7 +367,7 @@ class DanaRSService : MetroService() {
         var reads = 0
         var state: PumpSync.PumpState
         do {
-            loadEvents()
+            statusReader.loadEvents()
             reads++
             state = pumpSync.expectedPumpState()
         } while (accepted && !isKnown(state) && reads < HISTORY_READS && isConnected)
@@ -577,40 +487,6 @@ class DanaRSService : MetroService() {
         return msgSet.success()
     }
 
-    fun loadHistory(type: Byte): PumpEnactResult {
-        val result = pumpEnactResultProvider()
-        if (!isConnected) return result
-        var msg: DanaRSPacketHistory? = null
-        when (type) {
-            RecordTypes.RECORD_TYPE_ALARM     -> msg = danaRSPacketHistoryAlarm()
-            RecordTypes.RECORD_TYPE_PRIME     -> msg = danaRSPacketHistoryPrime()
-            RecordTypes.RECORD_TYPE_BASALHOUR -> msg = danaRSPacketHistoryBasal()
-            RecordTypes.RECORD_TYPE_BOLUS     -> msg = danaRSPacketHistoryBolus()
-            RecordTypes.RECORD_TYPE_CARBO     -> msg = danaRSPacketHistoryCarbohydrate()
-            RecordTypes.RECORD_TYPE_DAILY     -> msg = danaRSPacketHistoryDaily()
-            RecordTypes.RECORD_TYPE_GLUCOSE   -> msg = danaRSPacketHistoryBloodGlucose()
-            RecordTypes.RECORD_TYPE_REFILL    -> msg = danaRSPacketHistoryRefill()
-            RecordTypes.RECORD_TYPE_SUSPEND   -> msg = danaRSPacketHistorySuspend()
-        }
-        if (msg != null) {
-            sendMessage(danaRSPacketGeneralSetHistoryUploadMode().with(1))
-            SystemClock.sleep(200)
-            sendMessage(msg)
-            val startWait = System.currentTimeMillis()
-            while (!msg.done && isConnected) {
-                if (System.currentTimeMillis() - startWait > T.mins(5).msecs()) {
-                    aapsLogger.error(LTag.PUMPCOMM, "Timeout waiting for history done")
-                    break
-                }
-                SystemClock.sleep(100)
-            }
-            SystemClock.sleep(200)
-            sendMessage(danaRSPacketGeneralSetHistoryUploadMode().with(0))
-        }
-        result.success = msg?.success() == true
-        return result
-    }
-
     inner class LocalBinder : Binder() {
 
         val serviceInstance: DanaRSService
@@ -623,16 +499,6 @@ class DanaRSService : MetroService() {
 
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         return START_STICKY
-    }
-
-    private fun waitForWholeMinute() {
-        while (true) {
-            val time = dateUtil.now()
-            val timeToWholeMinute = 60000 - time % 60000
-            if (timeToWholeMinute !in 300..59800) break
-            rxBus.send(EventPumpStatusChanged(rh.gs(R.string.waitingfortimesynchronization, (timeToWholeMinute / 1000).toInt())))
-            SystemClock.sleep(min(timeToWholeMinute, 100))
-        }
     }
 
     companion object {

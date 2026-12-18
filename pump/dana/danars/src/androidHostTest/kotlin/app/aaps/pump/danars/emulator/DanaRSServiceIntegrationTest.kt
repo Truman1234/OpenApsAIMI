@@ -82,14 +82,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlin.math.abs
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.Mock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.anyVararg
 import org.mockito.kotlin.atLeast
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -239,7 +242,7 @@ class DanaRSServiceIntegrationTest : TestBase() {
         danaRSService.danaRSPacketBolusGetStepBolusInformation = { DanaRSPacketBolusGetStepBolusInformation(aapsLogger, dateUtil, danaPump) }
         danaRSService.danaRSPacketOptionGetPumpTime = { DanaRSPacketOptionGetPumpTime(aapsLogger, dateUtil, danaPump) }
         danaRSService.danaRSPacketOptionGetPumpUTCAndTimeZone = {
-            DanaRSPacketOptionGetPumpUTCAndTimeZone(aapsLogger, dateUtil).also { it.danaPump = danaPump }
+            DanaRSPacketOptionGetPumpUTCAndTimeZone(aapsLogger, dateUtil, danaPump)
         }
         danaRSService.danaRSPacketOptionSetPumpTime = { DanaRSPacketOptionSetPumpTime(aapsLogger, dateUtil) }
         danaRSService.danaRSPacketOptionSetPumpUTCAndTimeZone = { DanaRSPacketOptionSetPumpUTCAndTimeZone(aapsLogger, dateUtil) }
@@ -353,6 +356,48 @@ class DanaRSServiceIntegrationTest : TestBase() {
         // PumpSync EB synced to danaPump
         assertThat(danaPump.extendedBolusStart).isEqualTo(eb.timestamp)
         assertThat(danaPump.extendedBolusAmount).isWithin(0.01).of(1.5)
+    }
+
+    // ========== pump clock (shared DanaRsStatusReader, the same code runs on iOS) ==========
+
+    @Test
+    fun `readPumpStatus sets a pump clock that is one minute off`() = runTest {
+        whenever(danaRSPlugin.isInitialized()).thenReturn(false)
+        emulatorTransport.pumpState.clockOffsetMs = 60_000
+
+        connectAndHandshake()
+        danaRSService.readPumpStatus()
+
+        assertThat(abs(emulatorTransport.pumpState.clockOffsetMs)).isLessThan(5_000L)
+        assertThat(abs(danaPump.pumpTime - System.currentTimeMillis())).isLessThan(5_000L)
+        verify(uiInteraction, never()).runAlarm(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun `readPumpStatus sets the UTC clock of a Dana-i that is one minute off`() = runTest {
+        whenever(danaRSPlugin.isInitialized()).thenReturn(false)
+        emulatorTransport.pumpState.hwModel = 7
+        emulatorTransport.pumpState.clockOffsetMs = -60_000
+
+        connectAndHandshake()
+        danaRSService.readPumpStatus()
+
+        assertThat(danaPump.usingUTC).isTrue()
+        assertThat(abs(emulatorTransport.pumpState.clockOffsetMs)).isLessThan(5_000L)
+        assertThat(abs(danaPump.pumpTime - System.currentTimeMillis())).isLessThan(5_000L)
+    }
+
+    @Test
+    fun `readPumpStatus does not touch a pump clock that is two hours off and raises an alarm`() = runTest {
+        whenever(danaRSPlugin.isInitialized()).thenReturn(false)
+        emulatorTransport.pumpState.clockOffsetMs = 2 * 60 * 60_000L
+
+        connectAndHandshake()
+        danaRSService.readPumpStatus()
+
+        // The pump clock stays as it is: the user must check the history first
+        assertThat(emulatorTransport.pumpState.clockOffsetMs).isGreaterThan(60 * 60_000L)
+        verify(uiInteraction).runAlarm(any(), any(), anyOrNull())
     }
 
     // ========== tempBasal ==========
