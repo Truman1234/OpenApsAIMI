@@ -5,7 +5,10 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.number
 import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 open class DanaRSPacket {
 
@@ -131,6 +134,22 @@ open class DanaRSPacket {
             LocalDateTime(year, month, day, hour, minute, second)
                 .toInstant(TimeZone.currentSystemDefault())
                 .toEpochMilliseconds()
+
+        /**
+         * [time] as the 6 bytes the pump uses for a date and time: year - 2000, month, day, hour, minute, second,
+         * in [zone]. The phone zone for a pump that keeps local time, UTC for a pump that keeps UTC.
+         */
+        fun dateTimeBytes(time: Long, zone: TimeZone): ByteArray {
+            val date = Instant.fromEpochMilliseconds(time).toLocalDateTime(zone)
+            return byteArrayOf(
+                (date.year - 2000 and 0xff).toByte(),
+                (date.month.number and 0xff).toByte(),
+                (date.day and 0xff).toByte(),
+                (date.hour and 0xff).toByte(),
+                (date.minute and 0xff).toByte(),
+                (date.second and 0xff).toByte()
+            )
+        }
 
         fun asciiStringFromBuff(buff: ByteArray, offset: Int, length: Int): String =
             buff.copyOfRange(offset, offset + length).decodeToString()

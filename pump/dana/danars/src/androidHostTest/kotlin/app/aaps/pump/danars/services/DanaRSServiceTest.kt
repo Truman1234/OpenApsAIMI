@@ -67,6 +67,7 @@ class DanaRSServiceTest : TestBaseWithProfile() {
         danaRSService.danaPump = danaPump
         danaRSService.activePlugin = activePlugin
         danaRSService.uiInteraction = uiInteraction
+        danaRSService.notificationManager = notificationManager
         danaRSService.bleComm = bleComm
         danaRSService.pumpSync = pumpSync
         danaRSService.dateUtil = dateUtil

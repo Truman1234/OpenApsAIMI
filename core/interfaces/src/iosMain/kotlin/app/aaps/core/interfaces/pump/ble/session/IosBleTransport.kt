@@ -27,7 +27,9 @@ import platform.Foundation.timeIntervalSince1970
 class IosBleTransport(
     profile: BleProfile,
     private val timeoutMillis: Long? = null,
-    private val central: CoreBluetoothCentral = CoreBluetoothCentral()
+    private val central: CoreBluetoothCentral = CoreBluetoothCentral(),
+    /** Gets every Bluetooth failure as it happens, for the driver's log. See `BleSession` `onFailure`. */
+    onFailure: ((BleFailure) -> Unit)? = null
 ) : BleTransport {
 
     private val session = BleSession(
@@ -35,7 +37,8 @@ class IosBleTransport(
         profile = profile,
         timeoutMillis = timeoutMillis,
         post = { block -> central.post(block) },
-        clock = { wallClockMillis() }
+        clock = { wallClockMillis() },
+        onFailure = onFailure
     )
 
     init {
