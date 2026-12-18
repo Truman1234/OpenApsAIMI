@@ -21,6 +21,7 @@ import app.aaps.pump.dana.keys.DanaStringNonKey
 import app.aaps.pump.danars.comm.DanaRSPacket
 import app.aaps.pump.danars.services.DanaRsLink
 import app.aaps.pump.danars.services.DanaRsStatusReader
+import app.aaps.pump.danars.services.DanaRsTempBasalLogic
 import app.aaps.pump.danars.session.DanaRsSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +29,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * The iOS implementation of [Pump] for Dana RS / Dana-i, read-only.
+ * The iOS implementation of [Pump] for Dana RS / Dana-i.
  *
  * Identity and the status fields ([reservoirLevel], [batteryLevel], [baseBasalRate], ...) come
  * straight from [DanaPump], the same shared object Android fills from the same packets - so
@@ -36,8 +37,9 @@ import kotlin.math.abs
  *
  * [getPumpStatus] runs the same [DanaRsStatusReader] as Android: all status packets, the clock check
  * and correction, and the pump history (`loadEvents`), which goes into the database through PumpSync.
- * Every method that would move insulin fails closed with [failClosed] until the maintainer enables
- * dosing on iOS after a real pump test.
+ * Temp basals run the same shared [DanaRsTempBasalLogic] as Android, but only when the person turned
+ * on [DanaRsIosBooleanKey.AllowTempBasal]; otherwise they fail closed. Every other method that would
+ * move insulin fails closed with [failClosed] until the maintainer enables it after a real pump test.
  */
 class IosDanaRsPump(
     private val aapsLogger: AAPSLogger,
@@ -54,6 +56,8 @@ class IosDanaRsPump(
     private val pumpEnactResultProvider: () -> PumpEnactResult,
     /** Builds the shared reader for a connection and a pump. Called once, on the first status read. */
     statusReader: (link: DanaRsLink, pump: Pump) -> DanaRsStatusReader,
+    /** Builds the shared temp basal logic over the same connection and reader. Called once, on the first temp basal. */
+    tempBasal: (link: DanaRsLink, reader: DanaRsStatusReader, pump: Pump) -> DanaRsTempBasalLogic,
     private val scope: CoroutineScope
 ) : Pump {
 
@@ -66,6 +70,11 @@ class IosDanaRsPump(
     }
 
     private val reader: DanaRsStatusReader by lazy { statusReader(link, this) }
+
+    private val tempBasalLogic: DanaRsTempBasalLogic by lazy { tempBasal(link, reader, this) }
+
+    /** Temp basals only when the person turned them on for this iPhone, see [DanaRsIosBooleanKey.AllowTempBasal] */
+    private fun tempBasalAllowed(): Boolean = preferences.get(DanaRsIosBooleanKey.AllowTempBasal)
 
     override val lastDataTime: StateFlow<Long> = danaPump.lastConnectionFlow
     override val lastBolusTime: StateFlow<Long?> = danaPump.lastBolusTimeFlow
@@ -149,12 +158,17 @@ class IosDanaRsPump(
     override suspend fun deliverTreatment(detailedBolusInfo: DetailedBolusInfo): PumpEnactResult = failClosed("Dosing not enabled on iOS yet")
     override fun stopBolusDelivering() { /* nothing is ever delivering: dosing is disabled */ }
     override suspend fun setTempBasalAbsolute(absoluteRate: Double, durationInMinutes: Int, enforceNew: Boolean, tbrType: PumpSync.TemporaryBasalType): PumpEnactResult =
-        failClosed("Dosing not enabled on iOS yet")
+        if (tempBasalAllowed()) tempBasalLogic.setTempBasalAbsolute(absoluteRate, durationInMinutes, enforceNew, tbrType)
+        else failClosed(TEMP_BASAL_OFF)
 
     override suspend fun setTempBasalPercent(percent: Int, durationInMinutes: Int, enforceNew: Boolean, tbrType: PumpSync.TemporaryBasalType): PumpEnactResult =
-        failClosed("Dosing not enabled on iOS yet")
+        if (tempBasalAllowed()) tempBasalLogic.setTempBasalPercent(percent, durationInMinutes, enforceNew, tbrType)
+        else failClosed(TEMP_BASAL_OFF)
 
-    override suspend fun cancelTempBasal(enforceNew: Boolean): PumpEnactResult = failClosed("Dosing not enabled on iOS yet")
+    override suspend fun cancelTempBasal(enforceNew: Boolean): PumpEnactResult =
+        if (tempBasalAllowed()) tempBasalLogic.cancelTempBasal()
+        else failClosed(TEMP_BASAL_OFF)
+
     override suspend fun setExtendedBolus(insulin: Double, durationInMinutes: Int): PumpEnactResult = failClosed("Dosing not enabled on iOS yet")
     override suspend fun cancelExtendedBolus(): PumpEnactResult = failClosed("Dosing not enabled on iOS yet")
 
@@ -162,4 +176,9 @@ class IosDanaRsPump(
     override suspend fun loadTDDs(): PumpEnactResult = failClosed("History not available on iOS yet")
 
     private fun failClosed(comment: String): PumpEnactResult = pumpEnactResultProvider().success(false).enacted(false).comment(comment)
+
+    private companion object {
+
+        const val TEMP_BASAL_OFF = "Temp basal is off on this iPhone (Dana settings)"
+    }
 }
