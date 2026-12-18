@@ -15,15 +15,12 @@ import app.aaps.core.interfaces.pump.PumpRate
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.pump.defs.fillFor
 import app.aaps.core.interfaces.pump.mapState
-import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.dana.DanaPump
 import app.aaps.pump.dana.keys.DanaStringNonKey
-import app.aaps.pump.danars.comm.DanaRSPacketBasalGetBasalRate
-import app.aaps.pump.danars.comm.DanaRSPacketEtcKeepConnection
-import app.aaps.pump.danars.comm.DanaRSPacketGeneralGetPumpCheck
-import app.aaps.pump.danars.comm.DanaRSPacketGeneralGetShippingInformation
-import app.aaps.pump.danars.comm.DanaRSPacketGeneralInitialScreenInformation
+import app.aaps.pump.danars.comm.DanaRSPacket
+import app.aaps.pump.danars.services.DanaRsLink
+import app.aaps.pump.danars.services.DanaRsStatusReader
 import app.aaps.pump.danars.session.DanaRsSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -37,11 +34,10 @@ import kotlin.math.abs
  * straight from [DanaPump], the same shared object Android fills from the same packets - so
  * nothing here duplicates that data.
  *
- * [getPumpStatus] is a smaller version of Android's `DanaRSService.readPumpStatus()`: only the
- * packets that fill status/reservoir/battery/basal. Time sync, history (`loadEvents`), user
- * options and the bolus calculation data are deliberately left out - they belong to dosing and
- * history, not to this read-only step. Every method that would move insulin fails closed with
- * [failClosed] until the maintainer enables dosing on iOS after a real pump test.
+ * [getPumpStatus] runs the same [DanaRsStatusReader] as Android: all status packets, the clock check
+ * and correction, and the pump history (`loadEvents`), which goes into the database through PumpSync.
+ * Every method that would move insulin fails closed with [failClosed] until the maintainer enables
+ * dosing on iOS after a real pump test.
  */
 class IosDanaRsPump(
     private val aapsLogger: AAPSLogger,
@@ -55,15 +51,21 @@ class IosDanaRsPump(
      */
     private val session: Lazy<DanaRsSession>,
     private val preferences: Preferences,
-    private val dateUtil: DateUtil,
     private val pumpEnactResultProvider: () -> PumpEnactResult,
-    private val danaRSPacketEtcKeepConnection: () -> DanaRSPacketEtcKeepConnection,
-    private val danaRSPacketGeneralGetShippingInformation: () -> DanaRSPacketGeneralGetShippingInformation,
-    private val danaRSPacketGeneralGetPumpCheck: () -> DanaRSPacketGeneralGetPumpCheck,
-    private val danaRSPacketBasalGetBasalRate: () -> DanaRSPacketBasalGetBasalRate,
-    private val danaRSPacketGeneralInitialScreenInformation: () -> DanaRSPacketGeneralInitialScreenInformation,
+    /** Builds the shared reader for a connection and a pump. Called once, on the first status read. */
+    statusReader: (link: DanaRsLink, pump: Pump) -> DanaRsStatusReader,
     private val scope: CoroutineScope
 ) : Pump {
+
+    /** Sends over the session. Reading it builds the session, so only use it when a connect is wanted. */
+    private val link = object : DanaRsLink {
+        override val isConnected: Boolean get() = session.isInitialized() && session.value.isConnected
+        override suspend fun sendMessage(message: DanaRSPacket) {
+            session.value.sendMessage(message)
+        }
+    }
+
+    private val reader: DanaRsStatusReader by lazy { statusReader(link, this) }
 
     override val lastDataTime: StateFlow<Long> = danaPump.lastConnectionFlow
     override val lastBolusTime: StateFlow<Long?> = danaPump.lastBolusTimeFlow
@@ -115,18 +117,8 @@ class IosDanaRsPump(
 
     override suspend fun getPumpStatus(reason: String) {
         if (!isConfigured()) return
-        try {
-            val danaRsSession = session.value
-            danaRsSession.sendMessage(danaRSPacketEtcKeepConnection()) // test encryption for v3 & BLE
-            if (!danaRsSession.isConnected) return
-            danaRsSession.sendMessage(danaRSPacketGeneralGetShippingInformation()) // serial no
-            danaRsSession.sendMessage(danaRSPacketGeneralGetPumpCheck()) // firmware/model
-            danaRsSession.sendMessage(danaRSPacketBasalGetBasalRate()) // basal profile, basalStep, maxBasal
-            danaRsSession.sendMessage(danaRSPacketGeneralInitialScreenInformation()) // reservoir, battery, current basal
-            danaPump.lastConnection = dateUtil.now()
-        } catch (e: Exception) {
-            aapsLogger.error(LTag.PUMPCOMM, "getPumpStatus failed", e)
-        }
+        // The reader catches and logs its own errors, like the Android service
+        reader.readPumpStatus()
     }
 
     override fun isThisProfileSet(profile: PumpProfile): Boolean {

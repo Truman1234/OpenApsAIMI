@@ -76,6 +76,17 @@ class BleSessionTest {
     }
 
     @Test
+    fun `every recorded failure is also given to onFailure`() {
+        val told = mutableListOf<BleFailure>()
+        val session = BleSession(FakeCentral(BleAdapterState.PoweredOff), profile(WriteMode.AndroidDefault), onFailure = { told += it })
+        session.startScan()
+        session.createBond("AA")
+        assertEquals(session.failures, told)
+        assertIs<BleFailure.AdapterNotReady>(told[0])
+        assertIs<BleFailure.BondUnsupported>(told[1])
+    }
+
+    @Test
     fun `a scan asked for before the radio is ready starts when it is powered on`() {
         val harness = harness(state = BleAdapterState.Unknown)
         val seen = harness.collectScans()

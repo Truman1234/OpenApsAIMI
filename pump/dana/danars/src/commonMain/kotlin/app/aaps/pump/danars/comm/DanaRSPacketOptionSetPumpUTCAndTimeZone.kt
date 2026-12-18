@@ -5,37 +5,32 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.pump.danars.encryption.BleEncryption
 import dev.zacsweers.metro.Inject
-import org.joda.time.DateTime
+import kotlinx.datetime.TimeZone
 
 @Inject
-class DanaRSPacketOptionSetPumpTime(
+class DanaRSPacketOptionSetPumpUTCAndTimeZone(
     private val aapsLogger: AAPSLogger,
     private val dateUtil: DateUtil
 ) : DanaRSPacket() {
 
     private var time: Long = 0
+    private var zoneOffset: Int = 0
     var error = 0
 
     init {
-        opCode = BleEncryption.DANAR_PACKET__OPCODE_OPTION__SET_PUMP_TIME
+        opCode = BleEncryption.DANAR_PACKET__OPCODE_OPTION__SET_PUMP_UTC_AND_TIME_ZONE
     }
 
-    // Logged here, not in init: there the time is not set yet
-    fun with(time: Long) = this.also {
+    // Logged here, not in init: there the time and the zone offset are not set yet
+    fun with(time: Long, zoneOffset: Int) = this.also {
         this.time = time
-        aapsLogger.debug(LTag.PUMPCOMM, "Setting pump time " + dateUtil.dateAndTimeAndSecondsString(time))
+        this.zoneOffset = zoneOffset
+        aapsLogger.debug(LTag.PUMPCOMM, "Setting UTC pump time ${dateUtil.dateAndTimeAndSecondsString(time)} ZoneOffset: $zoneOffset")
     }
 
     override fun getRequestParams(): ByteArray {
-        val date = DateTime(time)
-        val request = ByteArray(6)
-        request[0] = (date.year - 2000 and 0xff).toByte()
-        request[1] = (date.monthOfYear and 0xff).toByte()
-        request[2] = (date.dayOfMonth and 0xff).toByte()
-        request[3] = (date.hourOfDay and 0xff).toByte()
-        request[4] = (date.minuteOfHour and 0xff).toByte()
-        request[5] = (date.secondOfMinute and 0xff).toByte()
-        return request
+        // The pump clock is UTC, the zone goes in the last byte
+        return dateTimeBytes(time, TimeZone.UTC) + zoneOffset.toByte()
     }
 
     override fun handleMessage(data: ByteArray) {
@@ -50,5 +45,5 @@ class DanaRSPacketOptionSetPumpTime(
         }
     }
 
-    override val friendlyName: String = "OPTION__SET_PUMP_TIME"
+    override val friendlyName: String = "OPTION__SET_PUMP_UTC_AND_TIMEZONE"
 }
