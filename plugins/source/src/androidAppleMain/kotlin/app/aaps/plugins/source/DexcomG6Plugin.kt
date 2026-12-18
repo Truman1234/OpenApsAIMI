@@ -44,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,6 +126,8 @@ class DexcomG6Plugin(
     private var session: DexcomG6Session? = null
     private var scope: CoroutineScope? = null
     private var idJob: Job? = null
+    private var watchJob: Job? = null
+    private val watchdog = DexcomG6Watchdog()
 
     private val _screen = MutableStateFlow(
         dexcomG6Screen(snapshot = null, transmitterId = "", running = false),
@@ -223,6 +226,7 @@ class DexcomG6Plugin(
         life.withLock { stopped = false }
         seedIngest()
         watchId()
+        startWatchdog()
         aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: plugin start")
     }
 
@@ -231,6 +235,9 @@ class DexcomG6Plugin(
         life.withLock { stopped = true }
         idJob?.cancel()
         idJob = null
+        watchJob?.cancel()
+        watchJob = null
+        watchdog.reset()
         val finished = session?.stop() ?: true
         if (!finished) aapsLogger.error(LTag.BGSOURCE, "DEXCOM_G6_SESSION: driver thread did not stop")
         cancelScope()
@@ -268,6 +275,57 @@ class DexcomG6Plugin(
                 applyTransmitterId(raw)
             }
         }
+    }
+
+    /**
+     * ⚠️ ASYNC IMPACT: checks the driver once a minute on [aapsIoDispatcher] ([DexcomG6Watchdog]).
+     * A stuck driver is stopped, which disconnects the link and so ends the wait it hangs in,
+     * and started again. The check runs on its own coroutine, never on the driver thread.
+     */
+    private fun startWatchdog() {
+        watchJob?.cancel()
+        watchdog.reset()
+        watchJob = ioScope()?.launch {
+            while (true) {
+                delay(DexcomG6Watchdog.CHECK_PERIOD_MS)
+                checkWatchdog()
+            }
+        }
+    }
+
+    private fun checkWatchdog() {
+        if (stopped) return
+        val current = session ?: return
+        if (!current.isRunning()) return
+        val driver = current.openedDriver() ?: return
+        val now = Clock.System.now().toEpochMilliseconds()
+        val stalledSince = driver.stalledSinceMs(now)
+        val action = watchdog.check(stalledSince)
+        if (action == DexcomG6Watchdog.Action.NONE) return
+        val id = life.withLock {
+            if (stopped || starting || transmitterId.length != 6) return
+            starting = true
+            transmitterId
+        }
+        try {
+            aapsLogger.error(
+                LTag.BGSOURCE,
+                "DEXCOM_G6_ERROR: driver stuck for ${(now - (stalledSince ?: now)) / 1000L}s past its deadline, restarting it",
+            )
+            val finished = current.stop()
+            if (finished && !stopped) {
+                beforeRadioStart()
+                session().start(listener, id)
+                if (stopped) session?.stop()
+            }
+            if (!finished || action == DexcomG6Watchdog.Action.RESTART_AND_ALERT) {
+                aapsLogger.error(LTag.BGSOURCE, "DEXCOM_G6_ERROR: watchdog restart did not help (thread finished=$finished)")
+                notificationManager.post(NotificationId.DEXCOM_G6_ALERT, rh.gs(SourceStrings.dexcom_g6_watchdog_stuck))
+            }
+        } finally {
+            life.withLock { starting = false }
+        }
+        publishScreen()
     }
 
     /**

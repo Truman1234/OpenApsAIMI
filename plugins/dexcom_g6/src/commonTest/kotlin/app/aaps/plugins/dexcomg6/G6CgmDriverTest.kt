@@ -453,6 +453,28 @@ class G6CgmDriverTest {
     }
 
     @Test
+    fun theWatchDeadlineCoversAPauseAndIsClearedWhenTheDriverStops() {
+        val seen = mutableListOf<Long?>()
+        lateinit var reading: G6CgmDriver
+        reading = driver(
+            scanner = FakeScanner(emptyList()),
+            sleep = {
+                // In the pause after a missed scan. The clock of the test stands at 1 000 000 ms.
+                seen += reading.stalledSinceMs(1_000_000L)
+                val deadline = 1_000_000L + G6ReconnectPolicy.FIRST_RETRY_MS + G6CgmDriver.STEP_ALLOW_MS
+                seen += reading.stalledSinceMs(deadline)
+                seen += reading.stalledSinceMs(deadline + 1L)
+                reading.stop()
+            },
+        )
+        assertEquals(null, reading.stalledSinceMs(5_000_000L))
+        reading.run()
+        val deadline = 1_000_000L + G6ReconnectPolicy.FIRST_RETRY_MS + G6CgmDriver.STEP_ALLOW_MS
+        assertEquals(listOf<Long?>(null, null, deadline), seen.take(3))
+        assertEquals(null, reading.stalledSinceMs(deadline + 60_000L))
+    }
+
+    @Test
     fun dexSecondsNeedAnEpochAndAreNeverNegative() {
         assertEquals(null, g6DexSecondsAt(5_000L, null))
         assertEquals(null, g6DexSecondsAt(5_000L, 6_000L))
