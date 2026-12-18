@@ -84,7 +84,12 @@ class DanaRsPairWizardModel(
 
     companion object {
 
-        private const val PAIRING_TIMEOUT_MS = 20_000L
+        /**
+         * Time from the connect until the pump answers. On a first pairing iOS shows its own dialog,
+         * and the user must read the 6 digit code on the pump and type it in. 20 s was too short for
+         * that (seen on a Dana-i on 2026-12-18). Android gives the same step 60 s.
+         */
+        private const val PAIRING_TIMEOUT_MS = 60_000L
     }
 
     private val snPattern = Regex("^[a-zA-Z]{3}[0-9]{5}[a-zA-Z]{2}$")
