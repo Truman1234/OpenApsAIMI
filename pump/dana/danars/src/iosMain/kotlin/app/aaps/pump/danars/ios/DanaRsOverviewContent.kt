@@ -39,6 +39,7 @@ import app.aaps.pump.dana.DanaPump
 import app.aaps.pump.dana.DanaStrings
 import app.aaps.pump.dana.compose.buildDanaOverviewUiState
 import app.aaps.pump.dana.events.EventDanaRNewStatus
+import app.aaps.pump.dana.keys.DanaStringComposedKey
 import app.aaps.pump.dana.keys.DanaStringNonKey
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -153,13 +154,22 @@ internal class DanaRsOverviewContent(
     }
 
     /**
-     * Same check as Android's `DanaRSOverviewViewModel.errorBanner()`: configured but the stored
-     * address is not bonded means the person still needs to pair the device.
+     * Shows "pair first" when a pump is set up but no pairing key is stored for it.
+     *
+     * Android checks the system bond here (`DanaRSOverviewViewModel.errorBanner()`). iOS does not
+     * tell an app whether a bond exists, and the iOS transport always answers "not bonded", so that
+     * check showed the banner also for a pump that works. A missing key is the case where the person
+     * really has to pair again: the RS v1 key, the RS v3 key or the Dana-i (BLE5) key, whichever the
+     * pump uses.
      */
     private fun errorBanner(isConfigured: Boolean, isInitialized: Boolean): StatusBanner? {
         if (!isConfigured) return null
         val address = preferences.get(DanaStringNonKey.MacAddress)
-        if (address.isBlank() || host.session.value.bleTransport.adapter.isDeviceBonded(address)) return null
+        if (address.isBlank()) return null
+        val name = preferences.get(DanaStringNonKey.RsName)
+        val hasKey = listOf(DanaStringComposedKey.ParingKey, DanaStringComposedKey.V3ParingKey, DanaStringComposedKey.Ble5PairingKey)
+            .any { key -> preferences.get(key, name).isNotBlank() }
+        if (hasKey) return null
         return StatusBanner(rh.gs(DanaStrings.pairfirst), StatusLevel.CRITICAL)
     }
 
