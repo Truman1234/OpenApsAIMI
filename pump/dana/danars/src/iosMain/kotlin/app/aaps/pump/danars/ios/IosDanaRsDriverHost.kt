@@ -2,6 +2,8 @@ package app.aaps.pump.danars.ios
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.notifications.NotificationManager
+import app.aaps.core.interfaces.pump.BolusProgressData
+import app.aaps.core.interfaces.pump.DetailedBolusInfoStorage
 import app.aaps.core.interfaces.pump.PumpEnactResult
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.pump.TemporaryBasalStorage
@@ -24,6 +26,8 @@ import app.aaps.pump.danars.comm.DanaRSPacketBolusGetBolusOption
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGetCIRCFArray
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGetCalculationInformation
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGetStepBolusInformation
+import app.aaps.pump.danars.comm.DanaRSPacketBolusSetStepBolusStart
+import app.aaps.pump.danars.comm.DanaRSPacketBolusSetStepBolusStop
 import app.aaps.pump.danars.comm.DanaRSPacketEtcKeepConnection
 import app.aaps.pump.danars.comm.DanaRSPacketGeneralGetPumpCheck
 import app.aaps.pump.danars.comm.DanaRSPacketGeneralGetShippingInformation
@@ -35,6 +39,8 @@ import app.aaps.pump.danars.comm.DanaRSPacketOptionSetPumpTime
 import app.aaps.pump.danars.comm.DanaRSPacketOptionSetPumpUTCAndTimeZone
 import app.aaps.pump.danars.comm.DanaRSPacketOptionSetUserOption
 import app.aaps.pump.danars.encryption.BleEncryption
+import app.aaps.pump.danars.services.DanaRsBolusCommands
+import app.aaps.pump.danars.services.DanaRsBolusLogic
 import app.aaps.pump.danars.services.DanaRsStatusReader
 import app.aaps.pump.danars.services.DanaRsTempBasalCommands
 import app.aaps.pump.danars.services.DanaRsTempBasalLogic
@@ -95,7 +101,12 @@ class IosDanaRsDriverHost(
     temporaryBasalStorage: TemporaryBasalStorage,
     danaRSPacketBasalSetTemporaryBasal: () -> DanaRSPacketBasalSetTemporaryBasal,
     danaRSPacketAPSBasalSetTemporaryBasal: () -> DanaRSPacketAPSBasalSetTemporaryBasal,
-    danaRSPacketBasalSetCancelTemporaryBasal: () -> DanaRSPacketBasalSetCancelTemporaryBasal
+    danaRSPacketBasalSetCancelTemporaryBasal: () -> DanaRSPacketBasalSetCancelTemporaryBasal,
+    // For the shared bolus commands
+    bolusProgressData: BolusProgressData,
+    detailedBolusInfoStorage: DetailedBolusInfoStorage,
+    danaRSPacketBolusSetStepBolusStart: () -> DanaRSPacketBolusSetStepBolusStart,
+    danaRSPacketBolusSetStepBolusStop: () -> DanaRSPacketBolusSetStepBolusStop
 ) {
 
     /** Own scope, cancelled in [shutdown] like `IosMedtrumDriverHost`'s. */
@@ -192,6 +203,38 @@ class IosDanaRsDriverHost(
                 pumpEnactResultProvider = pumpEnactResultProvider,
                 pumpDescription = { pump.pumpDescription },
                 baseBasalRate = { pump.baseBasalRate.cU },
+                driver = { commands }
+            )
+        },
+        bolus = { link, pump ->
+            val commands = DanaRsBolusCommands(
+                aapsLogger = aapsLogger,
+                rxBus = rxBus,
+                rh = rh,
+                dateUtil = dateUtil,
+                preferences = preferences,
+                danaPump = danaPump,
+                bolusProgressData = bolusProgressData,
+                detailedBolusInfoStorage = detailedBolusInfoStorage,
+                commandQueue = commandQueue,
+                link = link,
+                scope = scope,
+                packets = DanaRsBolusCommands.Packets(
+                    bolusSetStepBolusStart = danaRSPacketBolusSetStepBolusStart,
+                    bolusSetStepBolusStop = danaRSPacketBolusSetStepBolusStop,
+                    bolusGetStepBolusInformation = danaRSPacketBolusGetStepBolusInformation
+                )
+            )
+            DanaRsBolusLogic(
+                aapsLogger = aapsLogger,
+                rh = rh,
+                dateUtil = dateUtil,
+                preferences = preferences,
+                danaPump = danaPump,
+                detailedBolusInfoStorage = detailedBolusInfoStorage,
+                bolusProgressData = bolusProgressData,
+                pumpEnactResultProvider = pumpEnactResultProvider,
+                pumpDescription = { pump.pumpDescription },
                 driver = { commands }
             )
         },
