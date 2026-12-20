@@ -209,7 +209,7 @@ internal class OverviewViewModelFixture(private val screen: AapsScreenFixture) {
 
     val chipsViewModel: ChipsViewModel by lazy {
         ChipsViewModel(
-            cache, iobCobCalculator, loop, screen.config, persistenceLayer, sensitivityOverview, rh, decimalFormatter,
+            cache, iobCobCalculator, loop, screen.config, persistenceLayer, sensitivityOverview, rh,
             screen.dateUtil, processedDeviceStatusData, aapsLogger, screen.preferences, rxBus, screen.profileUtil, pluginStatusBadgeSource
         )
     }
@@ -224,7 +224,7 @@ internal class OverviewViewModelFixture(private val screen: AapsScreenFixture) {
     val manageViewModel: ManageViewModel by lazy {
         ManageViewModel(
             rh, activePlugin, profileFunction, loop, screen.config, processedTbrEbData, persistenceLayer,
-            rxBus, screen.dateUtil, screen.preferences, batchExecutor, nsClient, visibilityContext,
+            rxBus, screen.dateUtil, batchExecutor, nsClient, visibilityContext,
             CoroutineScope(UnconfinedTestDispatcher())
         )
     }
