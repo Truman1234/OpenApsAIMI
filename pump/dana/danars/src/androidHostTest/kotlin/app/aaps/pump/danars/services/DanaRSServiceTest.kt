@@ -73,6 +73,8 @@ class DanaRSServiceTest : TestBaseWithProfile() {
         danaRSService.dateUtil = dateUtil
         danaRSService.bolusProgressData = BolusProgressData(ch, CoroutineScope(Dispatchers.Unconfined))
         danaRSService.detailedBolusInfoStorage = detailedBolusInfoStorage
+        // The shared bolus commands are built on first use and take this scope
+        danaRSService.appScope = CoroutineScope(Dispatchers.Unconfined)
         danaRSService.pumpEnactResultProvider = pumpEnactResultProvider
         danaRSService.danaRSPacketGeneralInitialScreenInformation = danaRSPacketGeneralInitialScreenInformationProvider
         danaRSService.danaRSPacketOptionSetUserOption = danaRSPacketOptionSetUserOptionProvider

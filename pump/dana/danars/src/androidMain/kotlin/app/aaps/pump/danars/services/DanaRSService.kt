@@ -5,8 +5,6 @@ import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
 import android.os.SystemClock
-import app.aaps.core.data.model.BS
-import app.aaps.core.data.time.T
 import app.aaps.core.interfaces.di.ApplicationScope
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
@@ -17,7 +15,6 @@ import app.aaps.core.interfaces.pump.BolusProgressData
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
 import app.aaps.core.interfaces.pump.DetailedBolusInfoStorage
 import app.aaps.core.interfaces.pump.PumpEnactResult
-import app.aaps.core.interfaces.pump.PumpInsulin
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.queue.CommandQueue
 import app.aaps.core.interfaces.resources.ResourceHelper
@@ -28,11 +25,9 @@ import app.aaps.core.interfaces.rx.events.EventPumpStatusChanged
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
-import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.objects.workflow.MetroService
 import app.aaps.pump.dana.DanaPump
 import app.aaps.pump.dana.R
-import app.aaps.pump.dana.keys.DanaIntKey
 import app.aaps.pump.danars.DanaRSPlugin
 import app.aaps.pump.danars.comm.DanaRSPacket
 import app.aaps.pump.danars.comm.DanaRSPacketAPSBasalSetTemporaryBasal
@@ -80,10 +75,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
-import kotlin.math.min
 
 class DanaRSService : MetroService(), DanaRsTempBasalDriver {
 
@@ -189,6 +182,7 @@ class DanaRSService : MetroService(), DanaRsTempBasalDriver {
     private val link = object : DanaRsLink {
         override val isConnected: Boolean get() = bleComm.isConnected
         override suspend fun sendMessage(message: DanaRSPacket) = bleComm.sendMessage(message)
+        override suspend fun disconnect(reason: String) = bleComm.disconnect(reason)
     }
 
     /**
@@ -253,108 +247,36 @@ class DanaRSService : MetroService(), DanaRsTempBasalDriver {
 
     fun loadHistory(type: Byte): PumpEnactResult = runBlocking { statusReader.loadHistory(type) }
 
-    fun bolus(detailedBolusInfo: DetailedBolusInfo): Boolean {
-        if (!isConnected) return false
-        if (bolusProgressData.isStopPressed) return false
-        rxBus.send(EventPumpStatusChanged(rh.gs(R.string.startingbolus)))
-        val preferencesSpeed = preferences.get(DanaIntKey.BolusSpeed)
-        danaPump.bolusDone = false
-        danaPump.bolusingDetailedBolusInfo = detailedBolusInfo
-        danaPump.bolusStopped = false
-        danaPump.bolusStopForced = false
-        danaPump.bolusProgressLastTimeStamp = dateUtil.now()
-        val start = danaRSPacketBolusSetStepBolusStart().with(detailedBolusInfo.insulin, preferencesSpeed, algorithm = detailedBolusInfo.bolusType == BS.Type.SMB)
-        val bolusStart = dateUtil.now()
-        var connectionBroken = false
-        if (detailedBolusInfo.insulin > 0) {
-            if (!danaPump.bolusStopped) {
-                sendMessage(start)
-            } else {
-                return false
-            }
-            while (!danaPump.bolusStopped && !start.failed && !danaPump.bolusDone && !connectionBroken) {
-                SystemClock.sleep(100)
-                if (System.currentTimeMillis() - danaPump.bolusProgressLastTimeStamp > 15 * 1000L) { // if I didn't receive status for more than 20 sec expecting broken comm
-                    connectionBroken = true
-                    aapsLogger.debug(LTag.PUMPCOMM, "Communication stopped")
-                    bleComm.disconnect("Communication stopped")
-                }
-            }
-        }
-        danaPump.bolusingDetailedBolusInfo = null
-        // The pump answers a stop before it ends the bolus: a real Dana-i gave one more step, then DELIVERY_COMPLETE
-        if (danaPump.bolusStopped && !danaPump.bolusDone && !start.failed && !connectionBroken) {
-            val giveUpAt = dateUtil.now() + BOLUS_END_AFTER_STOP
-            while (!danaPump.bolusDone && isConnected && dateUtil.now() < giveUpAt) SystemClock.sleep(100)
-        }
-        // We saw the bolus end (delivered or stopped), so now is the time the pump writes to the BOLUS record
-        if ((danaPump.bolusDone || danaPump.bolusStopped) && !start.failed && !connectionBroken)
-            updateStoredBolusTime(detailedBolusInfo, dateUtil.now())
-        var speed = 12
-        when (preferencesSpeed) {
-            0 -> speed = 12
-            1 -> speed = 30
-            2 -> speed = 60
-        }
-        val bolusDurationInMSec = (detailedBolusInfo.insulin * speed * 1000).toLong()
-        // A bolus whose end the pump reported gives no more insulin: wait only a moment for its history record. Only a
-        // bolus whose end was not seen waits until the whole amount must have been given. A stopped bolus waited for
-        // that too, about 25 s after a stop of 2 U.
-        val expectedEnd =
-            if (danaPump.bolusDone) min(bolusStart + bolusDurationInMSec + 2000, dateUtil.now() + 2000)
-            else bolusStart + bolusDurationInMSec + 2000
-        while (System.currentTimeMillis() < expectedEnd) {
-            val waitTime = expectedEnd - System.currentTimeMillis()
-            bolusProgressData.updateProgress(bolusProgressData.state.value?.percent ?: 0, TextRef.AndroidRes(R.string.waitingforestimatedbolusend, listOf(waitTime / 1000)), bolusProgressData.state.value?.delivered ?: PumpInsulin(0.0))
-            SystemClock.sleep(1000)
-        }
-        // do not call loadEvents() directly, reconnection may be needed
-        appScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            commandQueue.loadEvents()
-            // reread bolus status
-            rxBus.send(EventPumpStatusChanged(rh.gs(R.string.gettingbolusstatus)))
-            sendMessage(danaRSPacketBolusGetStepBolusInformation()) // last bolus
-            bolusProgressData.updateProgress(100, TextRef.AndroidRes(app.aaps.core.interfaces.R.string.disconnecting), bolusProgressData.state.value?.delivered ?: PumpInsulin(0.0))
-            rxBus.send(EventPumpStatusChanged(EventPumpStatusChanged.Status.DISCONNECTING))
-        }
-        return !start.failed && !connectionBroken
+    /** Bolus commands, shared with iOS. Built on first use, when all fields are injected. */
+    private val bolusCommands by lazy {
+        DanaRsBolusCommands(
+            aapsLogger = aapsLogger,
+            rxBus = rxBus,
+            rh = rh,
+            dateUtil = dateUtil,
+            preferences = preferences,
+            danaPump = danaPump,
+            bolusProgressData = bolusProgressData,
+            detailedBolusInfoStorage = detailedBolusInfoStorage,
+            commandQueue = { commandQueue },
+            link = link,
+            scope = appScope,
+            packets = DanaRsBolusCommands.Packets(
+                bolusSetStepBolusStart = { danaRSPacketBolusSetStepBolusStart() },
+                bolusSetStepBolusStop = { danaRSPacketBolusSetStepBolusStop() },
+                bolusGetStepBolusInformation = { danaRSPacketBolusGetStepBolusInformation() }
+            )
+        )
     }
 
-    /**
-     * `DanaRSPlugin.deliverTreatment` stores the bolus info with the estimated end time, because the pump
-     * writes the BOLUS record at the end of the bolus. A stopped bolus ends earlier. Then the history
-     * reading did not find the stored info (it looks only 1 minute around the record time), and the
-     * bolus type and the link to the bolus wizard were lost.
-     */
-    internal fun updateStoredBolusTime(detailedBolusInfo: DetailedBolusInfo, endTime: Long) {
-        // Finding removes the stored record, a copy with the real end time is stored again
-        val stored = detailedBolusInfoStorage.findDetailedBolusInfo(detailedBolusInfo.timestamp, detailedBolusInfo.insulin) ?: return
-        if (abs(stored.timestamp - endTime) > T.secs(1).msecs())
-            aapsLogger.debug(LTag.PUMPCOMM, "Bolus ended at ${dateUtil.dateAndTimeAndSecondsString(endTime)}, estimated ${dateUtil.dateAndTimeAndSecondsString(stored.timestamp)}")
-        detailedBolusInfoStorage.add(stored.copy().also { it.timestamp = endTime })
-    }
+    // Blocking, as before: the plugin waits here until the bolus ended
+    fun bolus(detailedBolusInfo: DetailedBolusInfo): Boolean = runBlocking { bolusCommands.bolus(detailedBolusInfo) }
 
-    fun bolusStop() {
-        aapsLogger.debug(LTag.PUMPCOMM, "bolusStop >>>>> @${bolusProgressData.state.value?.delivered?.cU ?: 0.0}")
-        val stop = danaRSPacketBolusSetStepBolusStop()
-        danaPump.bolusStopForced = true
-        if (isConnected) {
-            sendMessage(stop)
-            // Bound the retries: re-check the connection each iteration and cap at 10s so a lost stop
-            // ack or a link drop mid-stop can't spin this thread forever.
-            val giveUpAt = System.currentTimeMillis() + 10 * 1000L
-            while (!danaPump.bolusStopped && isConnected && System.currentTimeMillis() < giveUpAt) {
-                sendMessage(stop)
-                SystemClock.sleep(200)
-            }
-            if (!danaPump.bolusStopped) {
-                aapsLogger.warn(LTag.PUMPCOMM, "bolusStop: no stop confirmation (connected=$isConnected) — forcing stopped after timeout")
-                danaPump.bolusStopped = true
-            }
-        } else {
-            danaPump.bolusStopped = true
-        }
-    }
+    internal fun updateStoredBolusTime(detailedBolusInfo: DetailedBolusInfo, endTime: Long) =
+        bolusCommands.updateStoredBolusTime(detailedBolusInfo, endTime)
+
+    // Blocking, as before: waits at most 10 s for the pump to confirm the stop
+    fun bolusStop() = runBlocking { bolusCommands.bolusStop() }
 
     /** Temp basal commands, shared with iOS. Built on first use, when all fields are injected. */
     private val tempBasalCommands by lazy {
@@ -442,9 +364,6 @@ class DanaRSService : MetroService(), DanaRsTempBasalDriver {
     }
 
     companion object {
-
-        /** How long the pump may take to end a bolus after it answered the stop. A real Dana-i took about 0.6 s. */
-        private const val BOLUS_END_AFTER_STOP = 5000L
 
         /** Half the extended bolus step of the Dana pumps. */
         private const val EXTENDED_AMOUNT_TOLERANCE = 0.025
