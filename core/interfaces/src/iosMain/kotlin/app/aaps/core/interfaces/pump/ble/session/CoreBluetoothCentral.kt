@@ -266,16 +266,16 @@ class CoreBluetoothCentral(
     /**
      * Turns the notifications or indications of one characteristic off.
      *
-     * The counterpart of [enableNotify]. It is not part of [BleCentral], because only one driver
-     * needs it so far: a Libre 3 has to see its data channels turned off and on again after the
-     * handshake, otherwise it keeps the link open and never sends glucose.
+     * The counterpart of [enableNotify], declared in [BleCentral] (upstream dab6eb5b02, which the
+     * Omnipod DASH centrals override too). A Libre 3 has to see its data channels turned off and on
+     * again after the handshake, otherwise it keeps the link open and never sends glucose.
      *
      * CoreBluetooth answers with `didUpdateNotificationStateForCharacteristic`, which reaches the
      * driver as [BleCentralEvent.DescriptorWritten], the same event an enable gives.
      *
      * @return false when this central does not know the peripheral or the characteristic.
      */
-    fun disableNotify(id: String, characteristicUuid: String): Boolean {
+    override fun disableNotify(id: String, characteristicUuid: String): Boolean {
         val peripheral = peripherals[id] ?: return false
         val characteristic = characteristics[key(id, characteristicUuid)] ?: return false
         peripheral.setNotifyValue(false, forCharacteristic = characteristic)

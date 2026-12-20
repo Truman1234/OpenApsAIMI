@@ -57,6 +57,33 @@ class RegistryMachineTest {
         assertEquals("m2", out.registry.challenger?.modelId)
     }
 
+    /**
+     * Spec 7 D7-19: the model of a direct trial is the challenger. A training run replaces it in the
+     * registry, because there is one challenger at a time, but it must never delete its file: the
+     * user is judging that model.
+     */
+    @Test
+    fun a_protected_challenger_is_superseded_but_its_file_is_kept() {
+        val r = add(aimi(), "m1", T0)
+        val out = applied(RegistryMachine.addChallenger(r, aimiChallenger("m2"), T0 + DAY, setOf("m1")))
+        val old = out.registry.byId("m1")!!
+        assertEquals(ModelState.REJECTED, old.state)
+        assertEquals(DecisionCode.SUPERSEDED, old.decisionCode)
+        assertNull(old.artifactDeletedAtMs)
+        assertTrue(out.filesToDelete.isEmpty())
+        assertEquals("m2", out.registry.challenger?.modelId)
+        assertTrue(out.registry.problems().isEmpty())
+    }
+
+    /** A protected id that is not the challenger changes nothing. */
+    @Test
+    fun protecting_another_model_does_not_save_the_challenger() {
+        val r = add(aimi(), "m1", T0)
+        val out = applied(RegistryMachine.addChallenger(r, aimiChallenger("m2"), T0 + DAY, setOf("m9")))
+        assertEquals(T0 + DAY, out.registry.byId("m1")!!.artifactDeletedAtMs)
+        assertEquals(listOf("m1.aimi"), out.filesToDelete)
+    }
+
     @Test
     fun new_challenger_replaces_a_ready_challenger() {
         var r = add(aimi(), "m1", T0)
@@ -241,8 +268,12 @@ class RegistryMachineTest {
 
     @Test
     fun served_entry_with_a_live_veto_breaks_the_rules() {
+        // Spec 7 D7-19: a SHADOW model may carry a counted veto (kept for the direct trial)...
         val shadow = ModelEntryBuilder.entry("s", ModelState.SHADOW).copy(liveVetoEvents = 1)
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(shadow)).problems().isNotEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(shadow)).problems().isEmpty())
+        // ...but a READY one may not: the normal path never serves a vetoed model.
+        val ready = ModelEntryBuilder.entry("s", ModelState.READY).copy(liveVetoEvents = 1)
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(ready)).problems().isNotEmpty())
         val negative = ModelEntryBuilder.entry("s", ModelState.SHADOW).copy(liveVetoEvents = -1)
         assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(negative)).problems().isNotEmpty())
         val rejected = ModelEntryBuilder.entry("s", ModelState.REJECTED).copy(liveVetoEvents = 1)

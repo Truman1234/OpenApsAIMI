@@ -11,12 +11,8 @@ import app.aaps.plugins.ml.keys.MlStringKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
 import kotlin.math.round
-import kotlin.time.Instant
 
 /** Where the direct trial keeps its state. [PreferenceAimiTrialStore] in the app, a fake in the tests. */
 interface AimiTrialStore {
@@ -80,8 +76,8 @@ class MlAimiTrial(
     private val history: MlHistorySource,
     private val scope: CoroutineScope,
     private val now: () -> Long,
-    private val timeZone: () -> TimeZone,
     private val isAllowed: () -> Boolean,
+    private val outcomeStopsOn: () -> Boolean = { false },
     private val notify: (AimiTrialRules.Stop) -> Unit,
     private val log: (String) -> Unit,
     private val logError: (String) -> Unit,
@@ -97,6 +93,13 @@ class MlAimiTrial(
 
     /** The last direct answer: tick time and dose, to pair with the reference of the same tick. */
     private var lastDirect: Pair<Long, Double>? = null
+
+    /**
+     * The time of the previous reading under [AimiTrialRules.LOW_STOP_MGDL], or null when the last
+     * one was not low. Stop (a) needs two: one reading of a sensor that reads low for a moment is
+     * not a low ([AimiTrialRules.LOW_CONFIRM_WITHIN_MS]).
+     */
+    private var previousLowMs: Long? = null
     private var lastCheckMs = Long.MIN_VALUE
     private var checking = false
     private var dailyModelId: String? = null
@@ -116,6 +119,7 @@ class MlAimiTrial(
             store.startMs = nowMs
             store.modelId = id
             added.clear()
+            previousLowMs = null
             lastDirect = null
         }
         log("AIMI_ML trial: $id turned on, 14-day time in range ${baseline.timeInRangePct}%, below 70 ${baseline.timeBelowPct}%")
@@ -149,7 +153,13 @@ class MlAimiTrial(
      */
     fun onTick(bgMgdl: Double, nowMs: Long) {
         if (modelId() == null) return
-        val low = lock.withLock { AimiTrialRules.lowStop(bgMgdl, added.toList(), nowMs) }
+        val low = lock.withLock {
+            val previous = previousLowMs
+            // Remember this reading before the rule reads the earlier one, so a run of two ends the
+            // trial and a single one does not.
+            previousLowMs = if (bgMgdl.isFinite() && bgMgdl < AimiTrialRules.LOW_STOP_MGDL) nowMs else null
+            AimiTrialRules.lowStop(bgMgdl, previous, added.toList(), nowMs)
+        }
         if (low != null) {
             stop(low, nowMs)
             return
@@ -179,12 +189,12 @@ class MlAimiTrial(
     /** Stops (b) and (c). Off the tick. Returns the stop, if one happened. */
     suspend fun checkOutcomes(): AimiTrialRules.Stop? {
         if (modelId() == null) return null
+        if (!outcomeStopsOn()) return null
         val baseline = AimiTrialRules.Baseline.decode(store.baseline) ?: return null
         val nowMs = now()
         val last24h = history.loadGlucose(nowMs - DAY_MS, nowMs)
-        val midnight = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone()).date.atStartOfDayIn(timeZone()).toEpochMilliseconds()
         val startMs = store.startMs.takeIf { it > 0L } ?: return null
-        val stop = AimiTrialRules.outcomeStop(baseline, last24h, trialStartMs = startMs, midnightMs = midnight, nowMs = nowMs) ?: return null
+        val stop = AimiTrialRules.outcomeStop(baseline, last24h, trialStartMs = startMs, nowMs = nowMs) ?: return null
         stop(stop, nowMs)
         return stop
     }
@@ -236,6 +246,7 @@ class MlAimiTrial(
         store.startMs = 0L
         store.baseline = ""
         added.clear()
+        previousLowMs = null
         lastDirect = null
     }
 
