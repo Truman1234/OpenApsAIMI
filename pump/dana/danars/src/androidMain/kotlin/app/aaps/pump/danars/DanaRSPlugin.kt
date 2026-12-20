@@ -59,6 +59,8 @@ import app.aaps.pump.dana.keys.DanaStringComposedKey
 import app.aaps.pump.dana.keys.DanaStringNonKey
 import app.aaps.pump.danars.compose.DanaRSComposeContent
 import app.aaps.pump.danars.services.DanaRSService
+import app.aaps.pump.danars.services.DanaRsBolusDriver
+import app.aaps.pump.danars.services.DanaRsBolusLogic
 import app.aaps.pump.danars.services.DanaRsTempBasalLogic
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -311,72 +313,28 @@ class DanaRSPlugin(
 
     override val baseBasalRate get() = PumpRate(danaPump.currentBasal)
 
-    override suspend fun deliverTreatment(detailedBolusInfo: DetailedBolusInfo): PumpEnactResult {
-        // Insulin value must be greater than 0
-        require(detailedBolusInfo.carbs == 0.0) { detailedBolusInfo.toString() }
-        require(detailedBolusInfo.insulin > 0) { detailedBolusInfo.toString() }
-
-        // Already constrained in IU (queue) and in cU (PumpWithConcentration boundary); no re-apply here.
-        val preferencesSpeed = preferences.get(DanaIntKey.BolusSpeed)
-        var speed = 12
-        when (preferencesSpeed) {
-            0 -> speed = 12
-            1 -> speed = 30
-            2 -> speed = 60
+    /** The bolus decisions, shared with iOS. Gives the bolus through the bound service. */
+    private val bolusLogic = DanaRsBolusLogic(
+        aapsLogger = aapsLogger,
+        rh = rh,
+        dateUtil = dateUtil,
+        preferences = preferences,
+        danaPump = danaPump,
+        detailedBolusInfoStorage = detailedBolusInfoStorage,
+        bolusProgressData = bolusProgressData,
+        pumpEnactResultProvider = pumpEnactResultProvider,
+        pumpDescription = { pumpDescription },
+        driver = {
+            danaRSService?.let { service ->
+                object : DanaRsBolusDriver {
+                    override suspend fun bolus(detailedBolusInfo: DetailedBolusInfo): Boolean = service.bolus(detailedBolusInfo)
+                    override suspend fun bolusStop() = service.bolusStop()
+                }
+            }
         }
-        // RS stores end time for bolus, we need to adjust time
-        // default delivery speed is 12 sec/U
-        detailedBolusInfo.timestamp = dateUtil.now() + (speed * detailedBolusInfo.insulin * 1000).toLong()
-        // clean carbs to prevent counting them as twice because they will picked up as another record
-        // I don't think it's necessary to copy DetailedBolusInfo right now for carbs records
-        detailedBolusInfoStorage.add(detailedBolusInfo) // will be picked up on reading history
-        var connectionOK = false
-        if (detailedBolusInfo.insulin > 0) connectionOK = danaRSService?.bolus(detailedBolusInfo) == true
-        val result = pumpEnactResultProvider()
-        val delivered = bolusProgressData.state.value?.delivered ?: PumpInsulin(0.0)
-        result.success = connectionOK && (abs(detailedBolusInfo.insulin - delivered.cU) < pumpDescription.bolusStep || danaPump.bolusStopped)
-        // Enacted = the pump really gave insulin. Was never set, so a delivered bolus reported
-        // enacted = false and the Loop screen showed no SMB amount, unlike other pumps. A stopped
-        // bolus can be a success with nothing given, so it needs delivered > 0 too.
-        result.enacted = result.success && delivered.cU > 0
-        result.bolusDelivered = delivered.cU
-        if (!result.success) {
-            val error = bolusStartErrorText(danaPump.bolusStartErrorCode)
-            result.comment = rh.gs(app.aaps.pump.dana.R.string.boluserrorcode, detailedBolusInfo.insulin, delivered.cU, error)
-        } else result.comment = rh.gs(app.aaps.core.ui.R.string.ok)
-        aapsLogger.debug(LTag.PUMP, "deliverTreatment: OK. Asked: " + detailedBolusInfo.insulin + " Delivered: " + result.bolusDelivered)
-        return result
-    }
+    )
 
-    /**
-     * Text for the error of step bolus start (0x4A).
-     * Older pumps send one error value. Dana-i2 sends 2 bytes of flags. More than one flag can be set,
-     * then the first one in this list is shown.
-     */
-    private fun bolusStartErrorText(code: Int): String =
-        if (danaPump.isDanaI2)
-            when {
-                code and 0x0001 != 0 -> rh.gs(app.aaps.core.ui.R.string.pump_suspended)
-                code and 0x0002 != 0 -> rh.gs(app.aaps.pump.dana.R.string.dailymax)
-                code and 0x0004 != 0 -> rh.gs(app.aaps.pump.dana.R.string.danar_disablebolusblock)
-                code and 0x0008 != 0 -> rh.gs(app.aaps.core.ui.R.string.pump_busy)
-                code and 0x0010 != 0 -> rh.gs(app.aaps.pump.dana.R.string.danai2_bolus_error_no_prime)
-                code and 0x0020 != 0 -> rh.gs(app.aaps.pump.dana.R.string.commanderror)
-                code and 0x0040 != 0 -> rh.gs(app.aaps.pump.dana.R.string.speederror)
-                code and 0x0080 != 0 -> rh.gs(app.aaps.pump.dana.R.string.insulinlimitviolation)
-                code and 0x0100 != 0 -> rh.gs(app.aaps.pump.dana.R.string.maxbolusviolation)
-                code and 0x0200 != 0 -> rh.gs(app.aaps.pump.dana.R.string.danai2_bolus_error_not_enough_insulin)
-                code and 0x0400 != 0 -> rh.gs(app.aaps.pump.dana.R.string.danai2_bolus_error_easy_sleep)
-                else                 -> "0x%04X".format(code)
-            }
-        else
-            when (code) {
-                0x10 -> rh.gs(app.aaps.pump.dana.R.string.maxbolusviolation)
-                0x20 -> rh.gs(app.aaps.pump.dana.R.string.commanderror)
-                0x40 -> rh.gs(app.aaps.pump.dana.R.string.speederror)
-                0x80 -> rh.gs(app.aaps.pump.dana.R.string.insulinlimitviolation)
-                else -> code.toString()
-            }
+    override suspend fun deliverTreatment(detailedBolusInfo: DetailedBolusInfo): PumpEnactResult = bolusLogic.deliverTreatment(detailedBolusInfo)
 
     override fun stopBolusDelivering() {
         danaRSService?.bolusStop()

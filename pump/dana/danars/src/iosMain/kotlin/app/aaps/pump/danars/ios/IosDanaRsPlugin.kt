@@ -12,7 +12,9 @@ import app.aaps.core.interfaces.logging.UserEntryLogger
 import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.plugin.PluginDescription
+import app.aaps.core.interfaces.pump.Dana
 import app.aaps.core.interfaces.pump.Pump
+import app.aaps.core.interfaces.pump.PumpEnactResult
 import app.aaps.core.interfaces.pump.PumpPluginBase
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.queue.CommandQueue
@@ -96,7 +98,14 @@ class IosDanaRsPlugin(
     preferences = preferences,
     commandQueue = commandQueue,
     notificationManager = notificationManager
-), Pump by host.driver {
+), Pump by host.driver, Dana {
+
+    // The queue reads the history through these (CommandLoadEvents asks `is Dana`). Without them the
+    // history after a bolus was never read on iOS, and the bolus did not get into the database in time.
+    override fun loadEvents(): PumpEnactResult = host.driver.loadEvents()
+    override fun setUserOptions(): PumpEnactResult = host.driver.setUserOptions()
+    override fun loadHistory(type: Byte): PumpEnactResult = host.driver.loadHistory(type)
+    override fun clearPairing() = danaRsHost.clearPairing()
 
     override suspend fun onStop() {
         host.shutdown()
@@ -114,6 +123,7 @@ class IosDanaRsPlugin(
         title = DanaStrings.danarspump,
         items = listOf(
             DanaRsIosBooleanKey.AllowTempBasal,
+            DanaRsIosBooleanKey.AllowBolus,
             DanaRsIosIntentKey.PairPump.withCompose(
                 ComposeScreenContent { onBack -> PairWizard(onBack = onBack) }
             ),
