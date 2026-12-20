@@ -140,7 +140,21 @@ data class NewChallenger(
  */
 object RegistryMachine {
 
-    fun addChallenger(registry: ModelRegistry, model: NewChallenger, nowMs: Long): RegistryOutcome {
+    /**
+     * Adds [model] as the new challenger. The model that was the challenger is superseded: its record
+     * goes to REJECTED, and its file is deleted.
+     *
+     * [protectedModelIds] holds the models that are being served right now: the active model and the
+     * model of a direct trial (spec 7 D7-19). Such a model is still superseded, because a registry
+     * holds one challenger at a time, but **its file is kept**: a model the user is judging must not
+     * be destroyed by a training run. The caller keeps it loaded (`ServedModelHolder.keepLoadedIds`).
+     */
+    fun addChallenger(
+        registry: ModelRegistry,
+        model: NewChallenger,
+        nowMs: Long,
+        protectedModelIds: Set<String> = emptySet(),
+    ): RegistryOutcome {
         validOrRefused(registry)?.let { return it }
         if (!RegistryRules.isValidModelId(model.modelId)) return refused(RefusalReason.BAD_INPUT, "model id ${model.modelId}")
         if (!Sha256.isFingerprint(model.artifactSha256)) return refused(RefusalReason.BAD_INPUT, "fingerprint ${model.artifactSha256}")
@@ -160,14 +174,15 @@ object RegistryMachine {
         val toDelete = mutableListOf<String>()
         val updated = registry.models.map { m ->
             if (m.role == ModelRole.CHALLENGER) {
-                toDelete += m.artifactFileName
+                val keepFile = m.modelId in protectedModelIds
+                if (!keepFile) toDelete += m.artifactFileName
                 m.copy(
                     state = ModelState.REJECTED,
                     decisionCode = DecisionCode.SUPERSEDED,
                     decisionBy = DecisionBy.AUTO,
-                    decisionDetail = "replaced by ${model.modelId}",
+                    decisionDetail = if (keepFile) "replaced by ${model.modelId}, file kept: in use" else "replaced by ${model.modelId}",
                     retiredAtMs = nowMs,
-                    artifactDeletedAtMs = nowMs,
+                    artifactDeletedAtMs = if (keepFile) null else nowMs,
                 )
             } else {
                 m
@@ -276,6 +291,8 @@ object RegistryMachine {
         validOrRefused(registry)?.let { return it }
         val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
         if (m.state != ModelState.SHADOW) return refused(RefusalReason.WRONG_STATE, "${m.state} cannot be promoted")
+        // Spec 7 D7-19: a model with a counted hypo veto stays in SHADOW for the direct trial only.
+        if (m.liveVetoEvents > 0) return refused(RefusalReason.WRONG_STATE, "model ${m.modelId} had ${m.liveVetoEvents} live hypo veto events")
         promotionRefusal(registry, m, nowMs)?.let { return it }
         val ready = m.copy(
             state = ModelState.READY,

@@ -172,6 +172,7 @@ aimi_ml_aimi_train_master_seed|MlStringKey|false
 aimi_ml_aimi_trial_baseline|MlStringKey|false
 aimi_ml_aimi_trial_last_stop|MlStringKey|false
 aimi_ml_aimi_trial_model|MlStringKey|false
+aimi_ml_aimi_trial_outcome_stops|MlBooleanKey|false
 aimi_ml_aimi_trial_start_ms|MlLongKey|false
 aimi_ml_aimi_trial_stops|MlLongKey|false
 aimi_ml_smb_active_model|MlStringKey|false
@@ -744,7 +745,6 @@ ns_temporary_target_last_sync|NsclientLongKey|false
 ns_therapy_event_last_sync|NsclientLongKey|false
 ns_upload_daily_physio|BooleanKey|true
 ns_upload|BooleanKey|true
-ns_use_ws|BooleanKey|true
 ns_wifi_ssids|StringKey|true
 ns_wifi|BooleanKey|true
 nsclient_control_authorized_clients|StringNonKey|false
@@ -767,7 +767,9 @@ nsclient_control_secret_replaced|BooleanNonKey|false
 nsclient_control_signed_at|LongNonKey|false
 nsclient_control_signing_private_enc|StringNonKey|false
 nsclient_control_signing_public|StringNonKey|false
+nsclient_old_version_notice_at|LongNonKey|false
 nsclient_token|StringKey|true
+nsclient_version_warned_at|LongNonKey|false
 nsclientinternal_api_secret|StringKey|true
 nsclientinternal_url|StringKey|true
 oa_aimi_endo_flare_started_at_ms|AimiLongKey|true
@@ -775,6 +777,7 @@ oa_aimi_last_legacy_prebolus_time_ms|AimiLongKey|true
 oa_aimi_last_prebolus_time_ms|AimiLongKey|true
 oa_aimi_pending_legacy_prebolus_expiry_ms|AimiLongKey|true
 oa_aimi_pending_legacy_prebolus_unit_milli|AimiLongKey|true
+objectives_completed_manually_on|LongNonKey|true
 oh_charging_only|BooleanKey|true
 oh_wifi_only|BooleanKey|true
 openaps_smb_min_5m_carbimpact|DoubleKey|true
@@ -929,7 +932,6 @@ vacuum_in_progress|BooleanNonKey|false
 virtual_pump_is_suspended|VirtualBooleanNonPreferenceKey|true
 virtual_pump_serial_number|VirtualStringNonPreferenceKey|true
 virtualpump_type|StringKey|true
-virtualpump_uploadstatus|BooleanKey|true
 wear_broadcast_data|BooleanKey|true
 wear_custom_watchface_autorization|BooleanKey|true
 wear_cwf_author_version|StringNonKey|true
