@@ -79,7 +79,10 @@ private struct LockScreenView: View {
             // reading, not under it, so the larger reading and the taller chart still fit.
             VStack(spacing: 4) {
                 HStack(alignment: .center, spacing: 8) {
-                    GlucoseView(state: state, stale: stale, font: .system(size: 48, weight: .bold, design: .rounded))
+                    // The arrows are smaller than the reading: two or three arrows at 48 pt took the
+                    // width the reading needs, and iOS cut the reading to "1(".
+                    GlucoseView(state: state, stale: stale, font: .system(size: 48, weight: .bold, design: .rounded),
+                                arrowFont: .system(size: 24, weight: .bold))
                     DeltaAndAgeView(state: state, stale: stale, alignment: .leading)
                     Spacer(minLength: 6)
                     InfoColumn(state: state, stale: stale)
@@ -105,6 +108,8 @@ private struct GlucoseView: View {
     let stale: Bool
     let font: Font
     var showArrow = true
+    /// The arrow size; nil uses [font].
+    var arrowFont: Font? = nil
 
     var body: some View {
         let color = (stale ? AapsActivityAttributes.BgColorClass.stale : state.colorClass(at: Date())).color
@@ -116,12 +121,17 @@ private struct GlucoseView: View {
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                // The reading is never cut: the views beside it give way first.
+                .layoutPriority(2)
             if showArrow && !stale {
                 TrendArrowView(trend: state.trend)
-                    .font(font)
+                    .font(arrowFont ?? font)
                     .foregroundStyle(color)
+                    .fixedSize()
+                    .layoutPriority(1)
             }
         }
+        .layoutPriority(2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(state.bgText))
         .accessibilityValue(Text(stale ? state.staleText : (state.trendText ?? "")))
@@ -146,6 +156,8 @@ private struct DeltaAndAgeView: View {
                 .font(.caption)
                 .foregroundStyle(stale ? Color.gray : Color.secondary)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 }
 
@@ -215,6 +227,7 @@ private struct LabeledValue: View {
         }
         .font(.caption)
         .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 }
 
