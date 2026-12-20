@@ -93,8 +93,8 @@ class MlSmbAdjusterImpl(
         history = historySource,
         scope = scope,
         now = { dateUtil.now() },
-        timeZone = { TimeZone.currentSystemDefault() },
         isAllowed = { isTrialAllowed() },
+        outcomeStopsOn = { preferences.get(MlBooleanKey.AimiTrialOutcomeStops) },
         notify = { stop ->
             notificationManager.post(
                 NotificationId.AIMI_ML_TRIAL_STOPPED,
@@ -133,6 +133,7 @@ class MlSmbAdjusterImpl(
         log = { aapsLogger.debug(LTag.APS, it) },
         logError = { aapsLogger.error(LTag.APS, it) },
         keepUnderVeto = { isTrialAllowed() },
+        keepLoadedIds = { setOfNotNull(trial.modelId()) },
     )
 
     /** The training events of both hosts, for the status screen ([readTrainingLog]). */
@@ -162,6 +163,7 @@ class MlSmbAdjusterImpl(
         logError = { aapsLogger.error(LTag.APS, it) },
         events = trainingLog,
         trialRunning = { trial.modelId() != null },
+        protectedModelIds = { setOfNotNull(trial.modelId(), holder.snapshot().registry?.active?.modelId) },
     )
 
     /**
