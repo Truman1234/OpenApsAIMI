@@ -15,12 +15,16 @@ import app.aaps.core.interfaces.pump.PumpRate
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.pump.defs.fillFor
 import app.aaps.core.interfaces.pump.mapState
+import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.dana.DanaPump
 import app.aaps.pump.dana.keys.DanaStringNonKey
 import app.aaps.pump.danars.comm.DanaRSPacket
 import app.aaps.pump.danars.services.DanaRsBolusLogic
 import app.aaps.pump.danars.services.DanaRsLink
+import app.aaps.pump.danars.services.DanaRsProfileCommands
+import app.aaps.pump.danars.services.DanaRsProfileDriver
+import app.aaps.pump.danars.services.DanaRsProfileLogic
 import app.aaps.pump.danars.services.DanaRsStatusReader
 import app.aaps.pump.danars.services.DanaRsTempBasalLogic
 import app.aaps.pump.danars.session.DanaRsSession
@@ -28,7 +32,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlin.math.abs
 
 /**
  * The iOS implementation of [Pump] for Dana RS / Dana-i.
@@ -39,13 +42,14 @@ import kotlin.math.abs
  *
  * [getPumpStatus] runs the same [DanaRsStatusReader] as Android: all status packets, the clock check
  * and correction, and the pump history (`loadEvents`), which goes into the database through PumpSync.
- * Temp basals and boluses run the same shared [DanaRsTempBasalLogic] and [DanaRsBolusLogic] as Android,
- * but only when the person turned on [DanaRsIosBooleanKey.AllowTempBasal] or [DanaRsIosBooleanKey.AllowBolus];
- * otherwise they fail closed. Every other method that would move insulin fails closed with [failClosed]
+ * Temp basals, boluses and profile writes run the same shared [DanaRsTempBasalLogic], [DanaRsBolusLogic]
+ * and [DanaRsProfileLogic] as Android, but only when the person turned on [DanaRsIosBooleanKey.AllowTempBasal],
+ * [DanaRsIosBooleanKey.AllowBolus] or [DanaRsIosBooleanKey.AllowProfile]; otherwise they fail closed. Every other method that would move insulin fails closed with [failClosed]
  * until the maintainer enables it after a real pump test.
  */
 class IosDanaRsPump(
     private val aapsLogger: AAPSLogger,
+    private val rh: TextResolver,
     private val danaPump: DanaPump,
     /**
      * Built lazily, on the first real connect attempt. Constructing a [DanaRsSession] builds the
@@ -63,6 +67,8 @@ class IosDanaRsPump(
     tempBasal: (link: DanaRsLink, reader: DanaRsStatusReader, pump: Pump) -> DanaRsTempBasalLogic,
     /** Builds the shared bolus logic over the same connection. Called once, on the first bolus or stop. */
     bolus: (link: DanaRsLink, pump: Pump) -> DanaRsBolusLogic,
+    /** Builds the shared profile writing over the same connection and reader. Called once, on the first profile write. */
+    profileCommands: (link: DanaRsLink, reader: DanaRsStatusReader) -> DanaRsProfileCommands,
     private val scope: CoroutineScope
 ) : Pump {
 
@@ -83,6 +89,27 @@ class IosDanaRsPump(
     private val tempBasalLogic: DanaRsTempBasalLogic by lazy { tempBasal(link, reader, this) }
 
     private val bolusLogic: DanaRsBolusLogic by lazy { bolus(link, this) }
+
+    private val profileWriter: DanaRsProfileCommands by lazy { profileCommands(link, reader) }
+
+    /** Reads and writes over the session. Built on first use, so building this pump opens no Bluetooth. */
+    private val profileDriver = object : DanaRsProfileDriver {
+        override suspend fun readPumpStatus() = reader.readPumpStatus()
+        override suspend fun updateBasalsInPump(profile: Profile): Boolean = profileWriter.updateBasalsInPump(profile)
+    }
+
+    private val profileLogic = DanaRsProfileLogic(
+        aapsLogger = aapsLogger,
+        rh = rh,
+        danaPump = danaPump,
+        pumpEnactResultProvider = pumpEnactResultProvider,
+        pumpDescription = { pumpDescription },
+        isInitialized = { isInitialized() },
+        driver = { profileDriver }
+    )
+
+    /** Profile writes only when the person turned them on for this iPhone, see [DanaRsIosBooleanKey.AllowProfile] */
+    private fun profileAllowed(): Boolean = preferences.get(DanaRsIosBooleanKey.AllowProfile)
 
     /** Boluses only when the person turned them on for this iPhone, see [DanaRsIosBooleanKey.AllowBolus] */
     private fun bolusAllowed(): Boolean = preferences.get(DanaRsIosBooleanKey.AllowBolus)
@@ -155,18 +182,7 @@ class IosDanaRsPump(
     /** Fails on iOS for now: there is no history browser yet */
     fun loadHistory(type: Byte): PumpEnactResult = runBlocking { reader.loadHistory(type) }
 
-    override fun isThisProfileSet(profile: PumpProfile): Boolean {
-        if (!isInitialized()) return true
-        if (danaPump.pumpProfiles == null) return true
-        val basalValues = if (danaPump.basal48Enable) 48 else 24
-        val basalIncrement = if (danaPump.basal48Enable) 30 * 60 else 60 * 60
-        for (h in 0 until basalValues) {
-            val pumpValue = danaPump.pumpProfiles!![danaPump.activeProfile][h]
-            val profileValue = profile.getBasalTimeFromMidnight(h * basalIncrement)
-            if (abs(pumpValue - profileValue) > pumpDescription.basalStep) return false
-        }
-        return true
-    }
+    override fun isThisProfileSet(profile: PumpProfile): Boolean = profileLogic.isThisProfileSet(profile)
 
     override fun deliveredBasal(): List<Profile.ProfileValue>? =
         if (!isInitialized()) null
@@ -179,7 +195,10 @@ class IosDanaRsPump(
 
     // -- Dosing: off until the maintainer enables it on iOS after a real pump test -------------
 
-    override suspend fun setNewBasalProfile(profile: PumpProfile): PumpEnactResult = failClosed("Dosing not enabled on iOS yet")
+    override suspend fun setNewBasalProfile(profile: PumpProfile): PumpEnactResult =
+        if (profileAllowed()) profileLogic.setNewBasalProfile(profile)
+        else failClosed(PROFILE_OFF)
+
     override suspend fun deliverTreatment(detailedBolusInfo: DetailedBolusInfo): PumpEnactResult =
         if (bolusAllowed()) bolusLogic.deliverTreatment(detailedBolusInfo)
         else failClosed(BOLUS_OFF)
@@ -217,5 +236,6 @@ class IosDanaRsPump(
 
         const val TEMP_BASAL_OFF = "Temp basal is off on this iPhone (Dana settings)"
         const val BOLUS_OFF = "Bolus is off on this iPhone (Dana settings)"
+        const val PROFILE_OFF = "Basal profile writing is off on this iPhone (Dana settings)"
     }
 }

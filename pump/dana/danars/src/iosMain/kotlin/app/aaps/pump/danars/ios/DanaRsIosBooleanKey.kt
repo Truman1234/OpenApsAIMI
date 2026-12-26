@@ -30,5 +30,11 @@ enum class DanaRsIosBooleanKey(
         defaultValue = false,
         title = DanaStrings.danars_ios_allow_bolus_title,
         summary = DanaStrings.danars_ios_allow_bolus_summary
+    ),
+    AllowProfile(
+        key = "danars_ios_allow_profile",
+        defaultValue = false,
+        title = DanaStrings.danars_ios_allow_profile_title,
+        summary = DanaStrings.danars_ios_allow_profile_summary
     )
 }
