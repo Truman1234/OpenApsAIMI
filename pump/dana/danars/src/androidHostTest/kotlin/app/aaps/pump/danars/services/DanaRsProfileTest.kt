@@ -3,6 +3,7 @@ package app.aaps.pump.danars.services
 import app.aaps.core.data.pump.defs.PumpDescription
 import app.aaps.core.interfaces.profile.Profile
 import app.aaps.core.interfaces.pump.PumpProfile
+import app.aaps.pump.dana.DanaStrings
 import app.aaps.pump.danars.DanaRSTestBase
 import app.aaps.pump.danars.comm.DanaRSPacket
 import app.aaps.pump.danars.comm.DanaRSPacketBasalSetProfileBasalRate
@@ -14,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -50,6 +53,8 @@ class DanaRsProfileTest : DanaRSTestBase() {
     @BeforeEach
     fun setUpCommands() {
         for (hour in 0..23) whenever(profile.getBasalTimeFromMidnight(hour * 3600)).thenReturn(1.0)
+        // doReturn: whenever() would call the stubbed gs() first, and that throws for an unknown text
+        doReturn("Updating basal rates").whenever(rh).gs(eq(DanaStrings.updatingbasalrates))
         commands = DanaRsProfileCommands(
             aapsLogger = aapsLogger,
             rxBus = rxBus,
