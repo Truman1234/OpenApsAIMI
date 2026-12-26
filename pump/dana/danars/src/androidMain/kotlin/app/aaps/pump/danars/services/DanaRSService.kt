@@ -78,7 +78,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 
-class DanaRSService : MetroService(), DanaRsTempBasalDriver {
+class DanaRSService : MetroService(), DanaRsTempBasalDriver, DanaRsProfileDriver {
 
     @Inject lateinit var aapsLogger: AAPSLogger
     @Inject lateinit var rxBus: RxBus
@@ -238,7 +238,7 @@ class DanaRSService : MetroService(), DanaRsTempBasalDriver {
         )
     }
 
-    suspend fun readPumpStatus() = statusReader.readPumpStatus()
+    override suspend fun readPumpStatus() = statusReader.readPumpStatus()
 
     // Blocking: the Dana interface of the plugin is not suspend. The command queue calls these on its own thread.
     fun loadEvents(): PumpEnactResult = runBlocking { statusReader.loadEvents() }
@@ -332,22 +332,24 @@ class DanaRSService : MetroService(), DanaRsTempBasalDriver {
         return msgStop.success()
     }
 
-    suspend fun updateBasalsInPump(profile: Profile): Boolean {
-        if (!isConnected) return false
-        rxBus.send(EventPumpStatusChanged(rh.gs(R.string.updatingbasalrates)))
-        val basal = danaPump.buildDanaRProfileRecord(profile)
-        val msgSet = danaRSPacketBasalSetProfileBasalRate().with(0, basal)
-        sendMessage(msgSet)
-        val msgActivate = danaRSPacketBasalSetProfileNumber().with(0)
-        sendMessage(msgActivate)
-        if (danaPump.profile24) {
-            val msgProfile = danaRSPacketBolusSet24CIRCFArray().with(profile)
-            sendMessage(msgProfile)
-        }
-        readPumpStatus()
-        rxBus.send(EventPumpStatusChanged(EventPumpStatusChanged.Status.DISCONNECTING))
-        return msgSet.success()
+    /** Profile writing, shared with iOS. Built on first use, when all fields are injected. */
+    private val profileCommands by lazy {
+        DanaRsProfileCommands(
+            aapsLogger = aapsLogger,
+            rxBus = rxBus,
+            rh = rh,
+            danaPump = danaPump,
+            link = link,
+            statusReader = statusReader,
+            packets = DanaRsProfileCommands.Packets(
+                basalSetProfileBasalRate = { danaRSPacketBasalSetProfileBasalRate() },
+                basalSetProfileNumber = { danaRSPacketBasalSetProfileNumber() },
+                bolusSet24CIRCFArray = { danaRSPacketBolusSet24CIRCFArray() }
+            )
+        )
     }
+
+    override suspend fun updateBasalsInPump(profile: Profile): Boolean = profileCommands.updateBasalsInPump(profile)
 
     inner class LocalBinder : Binder() {
 
