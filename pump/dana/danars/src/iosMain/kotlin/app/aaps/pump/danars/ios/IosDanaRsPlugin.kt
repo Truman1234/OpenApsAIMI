@@ -124,6 +124,7 @@ class IosDanaRsPlugin(
         items = listOf(
             DanaRsIosBooleanKey.AllowTempBasal,
             DanaRsIosBooleanKey.AllowBolus,
+            DanaRsIosBooleanKey.AllowProfile,
             DanaRsIosIntentKey.PairPump.withCompose(
                 ComposeScreenContent { onBack -> PairWizard(onBack = onBack) }
             ),

@@ -61,6 +61,7 @@ import app.aaps.pump.danars.compose.DanaRSComposeContent
 import app.aaps.pump.danars.services.DanaRSService
 import app.aaps.pump.danars.services.DanaRsBolusDriver
 import app.aaps.pump.danars.services.DanaRsBolusLogic
+import app.aaps.pump.danars.services.DanaRsProfileLogic
 import app.aaps.pump.danars.services.DanaRsTempBasalLogic
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -257,50 +258,20 @@ class DanaRSPlugin(
 
     override fun isBusy(): Boolean = false
 
-    override suspend fun setNewBasalProfile(profile: PumpProfile): PumpEnactResult {
-        val result = pumpEnactResultProvider()
-        // Not read since the app start: read the pump first, the queue has connected for this write. Refused without a
-        // read, the write saved no EffectiveProfileSwitch, KeepAlive then asked only for the profile again and never for
-        // a status read, and the pump was never read.
-        if (!isInitialized()) danaRSService?.readPumpStatus()
-        if (!isInitialized()) {
-            aapsLogger.error("setNewBasalProfile not initialized")
-            // Still not initialized after the read: nothing was written. success=false, so no EffectiveProfileSwitch is
-            // saved for a profile the pump does not run (#5487). cancelled=true keeps it quiet: it is not a failed write,
-            // and KeepAlive sends the profile again while the requested switch is not running. Profile-set notifications
-            // (OK / clear-failed) are owned centrally by CommandQueueImplementation.onProfileChanged.
-            result.success = false
-            result.cancelled = true
-            result.comment = rh.gs(app.aaps.core.ui.R.string.pump_not_initialized_profile_not_set)
-            return result
-        }
-        return if (danaRSService?.updateBasalsInPump(profile) != true) {
-            // FAILED_UPDATE_PROFILE posted centrally (onProfileChanged) from success=false; comment carries the reason.
-            result.comment = rh.gs(app.aaps.core.ui.R.string.failed_update_basal_profile)
-            result
-        } else {
-            result.success = true
-            result.enacted = true
-            result.comment = "OK"
-            result
-        }
-    }
+    /** The profile decisions, shared with iOS. Reads and writes through the bound service. */
+    private val profileLogic = DanaRsProfileLogic(
+        aapsLogger = aapsLogger,
+        rh = rh,
+        danaPump = danaPump,
+        pumpEnactResultProvider = pumpEnactResultProvider,
+        pumpDescription = { pumpDescription },
+        isInitialized = { isInitialized() },
+        driver = { danaRSService }
+    )
 
-    override fun isThisProfileSet(profile: PumpProfile): Boolean {
-        if (!isInitialized()) return true
-        if (danaPump.pumpProfiles == null) return true
-        val basalValues = if (danaPump.basal48Enable) 48 else 24
-        val basalIncrement = if (danaPump.basal48Enable) 30 * 60 else 60 * 60
-        for (h in 0 until basalValues) {
-            val pumpValue = danaPump.pumpProfiles!![danaPump.activeProfile][h]
-            val profileValue = profile.getBasalTimeFromMidnight(h * basalIncrement)
-            if (abs(pumpValue - profileValue) > pumpDescription.basalStep) {
-                aapsLogger.debug(LTag.PUMP, "Diff found. Hour: $h Pump: $pumpValue Profile: $profileValue")
-                return false
-            }
-        }
-        return true
-    }
+    override suspend fun setNewBasalProfile(profile: PumpProfile): PumpEnactResult = profileLogic.setNewBasalProfile(profile)
+
+    override fun isThisProfileSet(profile: PumpProfile): Boolean = profileLogic.isThisProfileSet(profile)
 
     /**
      * The 24 hourly rates the pump itself reports: it keeps them in 0.01 U/h steps and is read again after each set

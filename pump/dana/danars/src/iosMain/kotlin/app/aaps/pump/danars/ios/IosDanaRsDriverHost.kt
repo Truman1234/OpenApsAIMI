@@ -20,12 +20,15 @@ import app.aaps.pump.danars.comm.DanaRSPacketAPSHistoryEvents
 import app.aaps.pump.danars.comm.DanaRSPacketBasalGetBasalRate
 import app.aaps.pump.danars.comm.DanaRSPacketBasalGetProfileNumber
 import app.aaps.pump.danars.comm.DanaRSPacketBasalSetCancelTemporaryBasal
+import app.aaps.pump.danars.comm.DanaRSPacketBasalSetProfileBasalRate
+import app.aaps.pump.danars.comm.DanaRSPacketBasalSetProfileNumber
 import app.aaps.pump.danars.comm.DanaRSPacketBasalSetTemporaryBasal
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGet24CIRCFArray
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGetBolusOption
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGetCIRCFArray
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGetCalculationInformation
 import app.aaps.pump.danars.comm.DanaRSPacketBolusGetStepBolusInformation
+import app.aaps.pump.danars.comm.DanaRSPacketBolusSet24CIRCFArray
 import app.aaps.pump.danars.comm.DanaRSPacketBolusSetStepBolusStart
 import app.aaps.pump.danars.comm.DanaRSPacketBolusSetStepBolusStop
 import app.aaps.pump.danars.comm.DanaRSPacketEtcKeepConnection
@@ -41,6 +44,7 @@ import app.aaps.pump.danars.comm.DanaRSPacketOptionSetUserOption
 import app.aaps.pump.danars.encryption.BleEncryption
 import app.aaps.pump.danars.services.DanaRsBolusCommands
 import app.aaps.pump.danars.services.DanaRsBolusLogic
+import app.aaps.pump.danars.services.DanaRsProfileCommands
 import app.aaps.pump.danars.services.DanaRsStatusReader
 import app.aaps.pump.danars.services.DanaRsTempBasalCommands
 import app.aaps.pump.danars.services.DanaRsTempBasalLogic
@@ -106,7 +110,11 @@ class IosDanaRsDriverHost(
     bolusProgressData: BolusProgressData,
     detailedBolusInfoStorage: DetailedBolusInfoStorage,
     danaRSPacketBolusSetStepBolusStart: () -> DanaRSPacketBolusSetStepBolusStart,
-    danaRSPacketBolusSetStepBolusStop: () -> DanaRSPacketBolusSetStepBolusStop
+    danaRSPacketBolusSetStepBolusStop: () -> DanaRSPacketBolusSetStepBolusStop,
+    // For the shared profile writing
+    danaRSPacketBasalSetProfileBasalRate: () -> DanaRSPacketBasalSetProfileBasalRate,
+    danaRSPacketBasalSetProfileNumber: () -> DanaRSPacketBasalSetProfileNumber,
+    danaRSPacketBolusSet24CIRCFArray: () -> DanaRSPacketBolusSet24CIRCFArray
 ) {
 
     /** Own scope, cancelled in [shutdown] like `IosMedtrumDriverHost`'s. */
@@ -136,6 +144,7 @@ class IosDanaRsDriverHost(
 
     val driver = IosDanaRsPump(
         aapsLogger = aapsLogger,
+        rh = rh,
         danaPump = danaPump,
         session = session,
         preferences = preferences,
@@ -236,6 +245,21 @@ class IosDanaRsDriverHost(
                 pumpEnactResultProvider = pumpEnactResultProvider,
                 pumpDescription = { pump.pumpDescription },
                 driver = { commands }
+            )
+        },
+        profileCommands = { link, reader ->
+            DanaRsProfileCommands(
+                aapsLogger = aapsLogger,
+                rxBus = rxBus,
+                rh = rh,
+                danaPump = danaPump,
+                link = link,
+                statusReader = reader,
+                packets = DanaRsProfileCommands.Packets(
+                    basalSetProfileBasalRate = danaRSPacketBasalSetProfileBasalRate,
+                    basalSetProfileNumber = danaRSPacketBasalSetProfileNumber,
+                    bolusSet24CIRCFArray = danaRSPacketBolusSet24CIRCFArray
+                )
             )
         },
         scope = scope
